@@ -1,0 +1,1308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hnfz Analyst — Pulse &amp; Studio</title>
+  <meta
+    name="description"
+    content="Hnfz Analyst — Dual-mode multi-agent AI market intelligence (Pulse) and CSV/SQL technical analytics workbench (Studio)."
+  />
+  <meta property="og:title" content="Hnfz Analyst — Pulse &amp; Studio" />
+  <meta
+    property="og:description"
+    content="Instant 3-agent market intelligence and CSV/SQL data analytics powered by Gemini."
+  />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://hnfzanalyst.github.io" />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232546F0'/%3E%3Cpath d='M9.5 8.5V23.5M22.5 8.5V23.5M9.5 16H22.5' stroke='%23D9F99D' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+  />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700;800&family=Space+Mono:wght@400;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Figtree', 'Inter', 'system-ui', 'sans-serif'],
+            mono: ['Space Mono', 'JetBrains Mono', 'ui-monospace', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body data-mode="pulse" class="is-initial-load">
+  <!-- =========================================================
+       Dual-Mode Top Navbar
+       ========================================================= -->
+  <header id="app-navbar" class="sticky top-0 z-40 backdrop-blur-sm">
+    <div class="nav-inner max-w-6xl mx-auto px-3 sm:px-6 py-2 sm:py-0 sm:h-14 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+      <!-- Row 1 on mobile / Left on desktop: Brand + App Mode Switcher -->
+      <div class="nav-row-primary w-full sm:w-auto flex items-center justify-between sm:justify-start gap-2.5 sm:gap-3.5 shrink-0">
+        <div class="flex items-center gap-2.5 shrink-0">
+          <h1 class="m-0 shrink-0">
+            <a
+              href="#"
+              id="nav-brand-reset"
+              class="nav-logo inline-flex items-center shrink-0 focus:outline-none"
+              aria-label="Hnfz Analyst"
+              title="Hnfz Analyst"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 116 38"
+                class="h-8 sm:h-[34px] w-auto block shrink-0"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  class="logo-h transition-colors duration-200"
+                  d="M5 4.8C5.1 10.6 4.9 17.2 5 22.8M18.2 4.5C18.4 10.4 18.1 17.1 18.3 22.8M5.2 13.8C9.4 13.1 14 13.1 18.1 13.6"
+                  stroke-width="3"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+                <path
+                  class="logo-word transition-colors duration-200"
+                  d="M25.2 11.2C25.3 15 25.2 19 25.2 22.8M25.4 14.6C27.2 11.2 31.4 10.8 34 12.4C36 13.6 36.2 16.2 36.2 22.8"
+                  stroke-width="2.65"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+                <path
+                  class="logo-word transition-colors duration-200"
+                  d="M50.6 5.6C47.4 4.8 45.2 6.5 45.2 10.2V22.8M42 12.6H49.8"
+                  stroke-width="2.65"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+                <path
+                  class="logo-word transition-colors duration-200"
+                  d="M54.6 11.8H66.2L54.4 22.6H66.8"
+                  stroke-width="2.65"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+                <path
+                  class="logo-spark-line transition-colors duration-200"
+                  d="M72.5 17.8L78.8 12.6L83.4 15.2L91.8 6.8"
+                  stroke-width="2.2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+                <circle
+                  class="logo-dot transition-colors duration-200"
+                  cx="94.2"
+                  cy="5.6"
+                  r="3.2"
+                  stroke-width="1.4"
+                />
+                <path
+                  class="logo-star transition-colors duration-200"
+                  d="M103.5 3.2L104.4 5.7L106.9 6.6L104.4 7.5L103.5 10L102.6 7.5L100.1 6.6L102.6 5.7Z"
+                />
+                <text
+                  x="4.5"
+                  y="34.8"
+                  class="logo-sub transition-colors duration-200"
+                  font-family="'Space Mono', 'JetBrains Mono', ui-monospace, monospace"
+                  font-size="8.4"
+                  font-weight="700"
+                  letter-spacing="3.3"
+                >analyst</text>
+              </svg>
+              <span class="sr-only">Hnfz Analyst</span>
+            </a>
+          </h1>
+          <span
+            id="active-model-pill"
+            class="nav-model-pill hidden xl:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono whitespace-nowrap shrink-0 tabular-nums"
+          >
+            gemini-3-flash-preview
+          </span>
+        </div>
+
+        <!-- Prominent Mode Switcher: [ Pulse ] | [ Studio ] -->
+        <div
+          class="nav-pill-group inline-flex items-center p-0.5 rounded-lg shrink-0"
+          role="group"
+          aria-label="Workspace mode switcher"
+        >
+          <button
+            type="button"
+            id="app-mode-pulse"
+            data-app-mode="pulse"
+            class="px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-colors"
+          >
+            Pulse
+          </button>
+          <button
+            type="button"
+            id="app-mode-studio"
+            data-app-mode="studio"
+            class="px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-colors"
+          >
+            Studio
+          </button>
+        </div>
+      </div>
+
+      <!-- Row 2 on mobile / Right on desktop: Live Status Pill + Export .md + Settings -->
+      <div class="nav-row-secondary w-full sm:w-auto flex items-center justify-between sm:justify-end gap-1.5 sm:gap-2 shrink-0">
+        <span
+          id="connection-status-pill"
+          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-mono font-bold whitespace-nowrap shrink-0"
+          title="Active Gemini API routing mode"
+        >
+          <span id="connection-status-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+          <span id="connection-status-text">Live &middot; Free</span>
+        </span>
+
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            id="btn-export-md"
+            disabled
+            class="nav-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-medium whitespace-nowrap shrink-0"
+            title="Export analysis report as Markdown"
+          >
+            <i data-lucide="download" class="w-3.5 h-3.5 opacity-70"></i>
+            <span class="hidden sm:inline">Export .md</span>
+            <span class="sm:hidden">.md</span>
+          </button>
+
+          <button
+            type="button"
+            id="btn-open-settings"
+            class="nav-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
+            title="Optional BYOK API key and model settings"
+          >
+            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 opacity-70"></i>
+            <span>Settings</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Thin 2.5px Cobalt Reading Progress Bar (Active in Results View) -->
+    <div id="reading-progress-track" class="reading-progress-track" aria-hidden="true">
+      <div id="reading-progress-bar" class="reading-progress-bar"></div>
+    </div>
+  </header>
+
+  <!-- =========================================================
+       MODE 1 SHELL: PULSE (Cobalt & Acid Lime Editorial Bento)
+       ========================================================= -->
+  <div id="mode-pulse-shell">
+    <!-- Pulse State 1: Zero-Stress Hero Entry -->
+    <section
+      id="pulse-view-entry"
+      class="max-w-3xl mx-auto px-4 sm:px-6 min-h-[calc(100vh-3.5rem)] py-12 flex flex-col justify-center"
+    >
+      <div class="text-center space-y-3 mb-7">
+        <span class="hero-seq-badge inline-block px-3 py-1 rounded-full bg-[#D9F99D] border-[1.5px] border-[#111827] font-mono text-[11px] font-bold uppercase tracking-wider text-[#111827]">
+          Pulse &middot; Market Vibe Check
+        </span>
+        <h2 class="hero-seq-title text-3xl sm:text-5xl font-bold text-[#111827]">
+          Kepo pasar apa hari ini?
+        </h2>
+        <p class="hero-seq-subtitle text-sm sm:text-base text-[#4B5563] max-w-xl mx-auto">
+          Tanya santai soal produk, tren bisnis, atau segmen pasar apa aja—tanpa perlu upload CSV.
+        </p>
+      </div>
+
+      <!-- Ask-Anything Bento Composer -->
+      <div class="hero-seq-composer bento-composer rounded-2xl p-4 sm:p-5 space-y-3">
+        <textarea
+          id="pulse-question-input"
+          rows="3"
+          placeholder="Tanya apa aja... misal: Status produk pensil di Indonesia sekarang gimana?"
+          class="w-full bg-transparent border-0 outline-none text-sm sm:text-base text-[#111827] placeholder-slate-400 resize-none leading-relaxed"
+        ></textarea>
+
+        <div class="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <span class="text-xs text-[#4B5563]">
+            3 agen: Trend Scout &rarr; Vibe Strategist &rarr; Visual Storyteller
+          </span>
+
+          <button
+            type="button"
+            id="btn-pulse-launch"
+            class="btn-pulse-primary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer shrink-0"
+          >
+            <span id="pulse-launch-label">Cek Pulse &rarr;</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Trending Prompt Chips (1-Click Launch) -->
+      <div class="mt-6 space-y-2.5">
+        <div class="hero-seq-label flex items-center justify-between px-1">
+          <span class="text-xs font-semibold text-[#4B5563]">Lagi rame dibahas &middot; klik buat langsung cek</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <button
+            type="button"
+            data-pulse-prompt="Status produk pensil di Indonesia sekarang gimana?"
+            class="hero-seq-card-1 pulse-prompt-chip bento-flat bento-interactive rounded-xl p-3.5 text-left cursor-pointer"
+          >
+            <span class="inline-block text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#D9F99D] border border-[#111827] text-[#111827] mb-2">
+              Stationery ID
+            </span>
+            <p class="text-xs sm:text-[13px] font-semibold text-[#111827] leading-snug">
+              Status produk pensil di Indonesia sekarang gimana?
+            </p>
+          </button>
+
+          <button
+            type="button"
+            data-pulse-prompt="Tren bisnis matcha &amp; kopi susu lokal di 2026"
+            class="hero-seq-card-2 pulse-prompt-chip bento-flat bento-interactive rounded-xl p-3.5 text-left cursor-pointer"
+          >
+            <span class="inline-block text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#CCFBF1] border border-[#111827] text-[#111827] mb-2">
+              F&amp;B Lokal
+            </span>
+            <p class="text-xs sm:text-[13px] font-semibold text-[#111827] leading-snug">
+              Tren bisnis matcha &amp; kopi susu lokal di 2026
+            </p>
+          </button>
+
+          <button
+            type="button"
+            data-pulse-prompt="Pasar gaming gear budget di kalangan Gen Z"
+            class="hero-seq-card-3 pulse-prompt-chip bento-flat bento-interactive rounded-xl p-3.5 text-left cursor-pointer"
+          >
+            <span class="inline-block text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#E0F2FE] border border-[#111827] text-[#111827] mb-2">
+              Tech &amp; Gen Z
+            </span>
+            <p class="text-xs sm:text-[13px] font-semibold text-[#111827] leading-snug">
+              Pasar gaming gear budget di kalangan Gen Z
+            </p>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pulse State 2: Progressive Results Workspace -->
+    <main id="pulse-view-results" class="hidden max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <!-- Compact Top Question & Stepper Bar -->
+      <div data-scroll-reveal class="scroll-reveal bento-card rounded-2xl overflow-hidden">
+        <div class="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0 flex-1 basis-full sm:basis-auto">
+            <button
+              type="button"
+              id="btn-pulse-back"
+              class="tactile-btn px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#EEF2F8] border border-[#111827] text-xs font-semibold text-[#111827] whitespace-nowrap cursor-pointer shrink-0"
+            >
+              &larr; Kembali
+            </button>
+            <div class="min-w-0 flex-1">
+              <span class="text-[11px] font-mono uppercase tracking-wider text-[#4B5563]">Topik Pulse</span>
+              <p id="pulse-active-question" class="pulse-heading text-sm sm:text-base font-bold text-[#111827] truncate"></p>
+            </div>
+          </div>
+
+          <div class="results-action-row flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0 max-w-full">
+            <span
+              id="pulse-pipeline-badge"
+              class="text-[11px] font-mono font-bold px-2.5 py-1 rounded-md border border-[#111827] bg-[#EEF2F8] text-[#111827] tabular-nums"
+            >
+              READY
+            </span>
+            <button
+              type="button"
+              id="btn-pulse-logs"
+              aria-expanded="false"
+              class="tactile-btn px-2.5 py-1.5 rounded-lg bg-[#EEF2F8] hover:bg-[#E0F2FE] border border-[#111827] text-xs font-semibold text-[#111827] tabular-nums cursor-pointer"
+            >
+              <span id="pulse-logs-label">Log Agen</span>
+              <span id="pulse-log-count" class="font-mono text-[#4B5563]">(0)</span>
+            </button>
+            <button
+              type="button"
+              id="btn-pulse-rerun"
+              class="tactile-btn px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#EEF2F8] border border-[#111827] text-xs font-semibold text-[#111827] cursor-pointer"
+            >
+              Ulangi
+            </button>
+            <button
+              type="button"
+              id="btn-pulse-new"
+              class="btn-pulse-primary px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
+            >
+              + Tanya Lagi
+            </button>
+          </div>
+        </div>
+
+        <!-- Compact 3-Agent Progress Strip -->
+        <div class="px-4 sm:px-5 py-3 grid grid-cols-1 md:grid-cols-3 gap-2.5 bg-white">
+          <div
+            id="pulse-step-1"
+            data-pulse-agent="pulse-1"
+            data-status="IDLE"
+            class="pulse-step rounded-lg px-3 py-2 flex items-center justify-between gap-2"
+          >
+            <div class="min-w-0">
+              <span class="text-[10px] font-mono text-[#4B5563]">01 &middot; TREND SCOUT</span>
+              <p class="text-xs font-bold text-[#111827] truncate">Peta Pasar &amp; Segmen</p>
+            </div>
+            <span class="pulse-step-status inline-flex items-center gap-1.5 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-white border border-[#111827]/25 text-[#111827] shrink-0">
+              IDLE
+            </span>
+            <div class="pulse-step-bar"></div>
+          </div>
+
+          <div
+            id="pulse-step-2"
+            data-pulse-agent="pulse-2"
+            data-status="IDLE"
+            class="pulse-step rounded-lg px-3 py-2 flex items-center justify-between gap-2"
+          >
+            <div class="min-w-0">
+              <span class="text-[10px] font-mono text-[#4B5563]">02 &middot; VIBE STRATEGIST</span>
+              <p class="text-xs font-bold text-[#111827] truncate">Verdict &amp; Peluang</p>
+            </div>
+            <span class="pulse-step-status inline-flex items-center gap-1.5 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-white border border-[#111827]/25 text-[#111827] shrink-0">
+              IDLE
+            </span>
+            <div class="pulse-step-bar"></div>
+          </div>
+
+          <div
+            id="pulse-step-3"
+            data-pulse-agent="pulse-3"
+            data-status="IDLE"
+            class="pulse-step rounded-lg px-3 py-2 flex items-center justify-between gap-2"
+          >
+            <div class="min-w-0">
+              <span class="text-[10px] font-mono text-[#4B5563]">03 &middot; STORYTELLER</span>
+              <p class="text-xs font-bold text-[#111827] truncate">Visual Breakdown</p>
+            </div>
+            <span class="pulse-step-status inline-flex items-center gap-1.5 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-white border border-[#111827]/25 text-[#111827] shrink-0">
+              IDLE
+            </span>
+            <div class="pulse-step-bar"></div>
+          </div>
+        </div>
+
+        <!-- Tucked-away Agent Logs Drawer -->
+        <div id="pulse-logs-drawer" class="hidden border-t border-slate-200 bg-[#111827] p-4">
+          <div
+            id="pulse-log-stream"
+            class="h-32 overflow-y-auto font-mono text-[11px] leading-relaxed text-slate-300 space-y-1 tabular-nums"
+          ></div>
+        </div>
+      </div>
+
+      <!-- Graceful Inline Rate-Limit / Connection Error Banner (Pulse) -->
+      <div
+        id="pulse-error-banner"
+        class="hidden bento-card rounded-2xl p-4 sm:p-5 bg-[#FFE4E6] flex flex-wrap items-center justify-between gap-3"
+        role="alert"
+      >
+        <div class="space-y-1 max-w-2xl">
+          <p class="pulse-heading text-sm font-bold text-[#111827]">Koneksi Analisis Terkendala</p>
+          <p id="pulse-error-message" class="text-xs sm:text-sm text-[#111827] leading-relaxed"></p>
+        </div>
+        <button
+          type="button"
+          id="btn-pulse-error-settings"
+          class="btn-pulse-primary px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer shrink-0"
+        >
+          Buka Settings &rarr;
+        </button>
+      </div>
+
+      <!-- Calm Transitional Loading State -->
+      <div id="pulse-loading-state" class="bento-flat rounded-2xl p-8 text-center space-y-2">
+        <p class="pulse-heading text-sm font-bold text-[#111827]">Lagi ngulik sinyal pasarnya...</p>
+        <p id="pulse-loading-hint" class="text-xs text-[#4B5563]">
+          Trend Scout lagi memetakan segmen dan pemain utamanya.
+        </p>
+      </div>
+
+      <!-- LEVEL 1: Instant Vibe Check -->
+      <section id="pulse-section-vibe" class="hidden space-y-4">
+        <div data-scroll-reveal class="scroll-reveal bento-card rounded-2xl p-5 sm:p-6 bg-[#E0F2FE]/55 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-[#2546F0]">
+              TL;DR Verdict
+            </span>
+            <span
+              id="pulse-market-status"
+              class="px-3 py-1 rounded-full bg-[#D9F99D] border-[1.5px] border-[#111827] font-mono text-xs font-bold text-[#111827]"
+            ></span>
+          </div>
+          <p id="pulse-tldr-text" class="pulse-heading text-base sm:text-xl font-bold text-[#111827] leading-snug"></p>
+        </div>
+
+        <!-- 4 Hero Stat Bento Tiles (with "Artinya:" micro-cues) -->
+        <div id="pulse-stats-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+      </section>
+
+      <!-- LEVEL 2: Visual Breakdown -->
+      <section id="pulse-section-charts" class="hidden space-y-3">
+        <div class="flex items-center justify-between px-0.5">
+          <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[#4B5563]">
+            Visual Breakdown
+          </h2>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div data-scroll-reveal class="scroll-reveal bento-card rounded-2xl p-5 flex flex-col">
+            <div class="mb-4 space-y-1">
+              <h3 id="pulse-chart-primary-title" class="text-base font-bold text-[#111827]"></h3>
+              <p id="pulse-chart-primary-caption" class="text-xs text-[#4B5563] leading-relaxed"></p>
+            </div>
+            <div class="relative h-72 sm:h-80 w-full">
+              <canvas id="pulse-chart-primary"></canvas>
+            </div>
+          </div>
+
+          <div data-scroll-reveal style="--reveal-delay: 80ms" class="scroll-reveal bento-card rounded-2xl p-5 flex flex-col">
+            <div class="mb-4 space-y-1">
+              <h3 id="pulse-chart-secondary-title" class="text-base font-bold text-[#111827]"></h3>
+              <p id="pulse-chart-secondary-caption" class="text-xs text-[#4B5563] leading-relaxed"></p>
+            </div>
+            <div class="relative h-72 sm:h-80 w-full">
+              <canvas id="pulse-chart-secondary"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- LEVEL 3: Quick Reality Check -->
+      <section id="pulse-section-reality" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div data-scroll-reveal class="scroll-reveal bento-card rounded-2xl overflow-hidden flex flex-col">
+          <div class="px-5 py-3.5 bg-[#D9F99D] border-b-[1.5px] border-[#111827] flex items-center justify-between">
+            <h2 class="text-sm font-bold text-[#111827]">Yang Lagi Naik (Peluang)</h2>
+            <span class="text-[11px] font-mono font-bold text-[#111827]">OPPORTUNITY</span>
+          </div>
+          <div id="pulse-opportunities-list" class="divide-y divide-slate-200 bg-white flex-1"></div>
+        </div>
+
+        <div data-scroll-reveal style="--reveal-delay: 80ms" class="scroll-reveal bento-card rounded-2xl overflow-hidden flex flex-col">
+          <div class="px-5 py-3.5 bg-[#FFE4E6] border-b-[1.5px] border-[#111827] flex items-center justify-between">
+            <h2 class="text-sm font-bold text-[#111827]">Yang Perlu Diwaspadai (Tantangan)</h2>
+            <span class="text-[11px] font-mono font-bold text-[#F43F5E]">WATCHOUT</span>
+          </div>
+          <div id="pulse-challenges-list" class="divide-y divide-slate-200 bg-white flex-1"></div>
+        </div>
+      </section>
+
+      <!-- LEVEL 4: Deep Dive & Technical Specs (Collapsed by Default) -->
+      <section id="pulse-section-deepdive" data-scroll-reveal class="scroll-reveal bento-flat rounded-2xl overflow-hidden">
+        <button
+          type="button"
+          id="btn-pulse-deepdive"
+          aria-expanded="false"
+          class="w-full px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-left bg-[#EEF2F8] hover:bg-[#E0F2FE]/70 transition-colors cursor-pointer"
+        >
+          <div class="flex flex-wrap items-center gap-2.5">
+            <span class="pulse-heading text-sm font-bold text-[#111827]">Deep Dive &amp; Technical Specs</span>
+            <span
+              id="pulse-deepdive-meta"
+              class="text-[11px] font-mono px-2 py-0.5 rounded bg-white border border-[#111827]/25 text-[#4B5563] tabular-nums"
+            >
+              Segment Table &middot; Methodology &middot; Agent JSON
+            </span>
+          </div>
+          <span class="inline-flex items-center gap-1.5 text-xs font-bold text-[#111827]">
+            <span id="pulse-deepdive-label">Buka Detail</span>
+            <i data-lucide="chevron-down" id="pulse-deepdive-chevron" class="w-4 h-4 transition-transform"></i>
+          </span>
+        </button>
+
+        <div id="pulse-deepdive-body" class="hidden border-t-[1.5px] border-[#111827] bg-white">
+          <div class="px-5 border-b border-slate-200 flex items-center gap-6 overflow-x-auto" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected="true"
+              data-pulse-tab="segments"
+              class="pulse-dd-tab py-3 text-xs font-bold whitespace-nowrap border-b-2 border-[#2546F0] text-[#111827]"
+            >
+              Segment &amp; Pricing
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              data-pulse-tab="methodology"
+              class="pulse-dd-tab py-3 text-xs font-semibold whitespace-nowrap border-b-2 border-transparent text-[#4B5563] hover:text-[#111827]"
+            >
+              Methodology &amp; Players
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              data-pulse-tab="json"
+              class="pulse-dd-tab py-3 text-xs font-semibold whitespace-nowrap border-b-2 border-transparent text-[#4B5563] hover:text-[#111827]"
+            >
+              Raw Agent JSON
+            </button>
+          </div>
+
+          <div id="pulse-dd-segments" class="pulse-dd-panel overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-[#F4F7FB] border-b border-slate-200 text-[11px] font-mono text-[#4B5563]">
+                <tr>
+                  <th class="px-4 py-2.5">Segment</th>
+                  <th class="px-4 py-2.5">Price Range</th>
+                  <th class="px-4 py-2.5">Target Buyer</th>
+                  <th class="px-4 py-2.5">Trend</th>
+                  <th class="px-4 py-2.5 text-right">Share</th>
+                </tr>
+              </thead>
+              <tbody id="pulse-segment-table-body" class="divide-y divide-slate-200 text-[#111827]"></tbody>
+            </table>
+          </div>
+
+          <div id="pulse-dd-methodology" class="pulse-dd-panel hidden p-5 space-y-4">
+            <div>
+              <h4 class="text-xs font-mono font-bold uppercase tracking-wider text-[#4B5563] mb-2">Key Players</h4>
+              <div id="pulse-players-list" class="flex flex-wrap gap-2"></div>
+            </div>
+            <div>
+              <h4 class="text-xs font-mono font-bold uppercase tracking-wider text-[#4B5563] mb-2">Methodology &amp; Assumptions</h4>
+              <ul id="pulse-methodology-list" class="space-y-1.5 text-xs text-slate-700 list-disc pl-4"></ul>
+            </div>
+          </div>
+
+          <div id="pulse-dd-json" class="pulse-dd-panel hidden p-5 space-y-3 bg-[#F4F7FB]">
+            <div class="rounded-xl border border-slate-300 bg-white overflow-hidden">
+              <div class="px-3.5 py-2 border-b border-slate-200 flex items-center justify-between text-xs font-mono text-[#4B5563]">
+                <span>Agent 01 &rarr; Agent 02 (Trend Scout)</span>
+                <button type="button" data-pulse-copy="pulse-1" class="pulse-copy-json font-bold text-[#2546F0] hover:underline">Copy JSON</button>
+              </div>
+              <pre id="pulse-json-1" class="p-3.5 max-h-48 overflow-auto font-mono text-[11px] text-[#111827]">// Pending</pre>
+            </div>
+            <div class="rounded-xl border border-slate-300 bg-white overflow-hidden">
+              <div class="px-3.5 py-2 border-b border-slate-200 flex items-center justify-between text-xs font-mono text-[#4B5563]">
+                <span>Agent 02 &rarr; Agent 03 (Vibe Strategist)</span>
+                <button type="button" data-pulse-copy="pulse-2" class="pulse-copy-json font-bold text-[#2546F0] hover:underline">Copy JSON</button>
+              </div>
+              <pre id="pulse-json-2" class="p-3.5 max-h-48 overflow-auto font-mono text-[11px] text-[#111827]">// Pending</pre>
+            </div>
+            <div class="rounded-xl border border-slate-300 bg-white overflow-hidden">
+              <div class="px-3.5 py-2 border-b border-slate-200 flex items-center justify-between text-xs font-mono text-[#4B5563]">
+                <span>Agent 03 &rarr; Visual Storyteller</span>
+                <button type="button" data-pulse-copy="pulse-3" class="pulse-copy-json font-bold text-[#2546F0] hover:underline">Copy JSON</button>
+              </div>
+              <pre id="pulse-json-3" class="p-3.5 max-h-48 overflow-auto font-mono text-[11px] text-[#111827]">// Pending</pre>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- =========================================================
+       MODE 2 SHELL: STUDIO (CSV + SQL + TECHNICAL WORKBENCH)
+       ========================================================= -->
+  <div id="mode-studio-shell" class="hidden">
+    <!-- Studio State 1: Initial Hero Entry -->
+    <section
+      id="view-entry"
+      class="max-w-3xl mx-auto px-4 sm:px-6 min-h-[calc(100vh-3.5rem)] py-12 flex flex-col justify-center"
+    >
+      <div class="text-center space-y-2.5 mb-8">
+        <h2 class="hero-seq-title text-2xl sm:text-4xl font-semibold text-zinc-50 tracking-tight">
+          What data should we unpack today?
+        </h2>
+        <p class="hero-seq-subtitle text-sm text-zinc-400 max-w-xl mx-auto">
+          Drop a CSV or pick a sample dataset to run a 3-agent audit, strategic readout, and visual brief.
+        </p>
+      </div>
+
+      <!-- Unified Composer Card -->
+      <div
+        id="csv-dropzone"
+        class="hero-seq-composer composer-card rounded-2xl p-4 sm:p-5 space-y-4"
+      >
+        <input
+          type="file"
+          id="csv-file-input"
+          accept=".csv,text/csv"
+          class="hidden"
+        />
+
+        <textarea
+          id="business-goal-input"
+          rows="3"
+          placeholder="Ask a question about your data — e.g., Find top growth drivers and anomalies..."
+          class="w-full bg-transparent border-0 outline-none text-sm sm:text-[15px] text-zinc-100 placeholder-zinc-500 resize-none leading-relaxed"
+        >Find top growth drivers and anomalies</textarea>
+
+        <div class="pt-3 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <button
+              type="button"
+              id="btn-attach-csv"
+              class="tactile-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-zinc-200 cursor-pointer"
+            >
+              <i data-lucide="paperclip" class="w-3.5 h-3.5 text-zinc-400"></i>
+              <span>Attach CSV</span>
+            </button>
+
+            <div
+              id="dataset-status-chip"
+              class="hidden items-center gap-2 px-2.5 py-1 rounded-lg bg-indigo-500/12 border border-indigo-400/30 text-xs text-indigo-200 max-w-[260px]"
+            >
+              <span id="dataset-chip-name" class="font-mono text-[11px] truncate tabular-nums"></span>
+              <button
+                type="button"
+                id="btn-clear-dataset"
+                class="text-indigo-300 hover:text-white shrink-0"
+                title="Remove file"
+              >
+                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+
+            <span id="drop-hint-text" class="text-[11px] text-zinc-500 hidden sm:inline">
+              or drag &amp; drop file here
+            </span>
+          </div>
+
+          <button
+            type="button"
+            id="btn-launch-pipeline"
+            class="btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-medium cursor-pointer shrink-0"
+          >
+            <span id="launch-btn-text">Analyze</span>
+            <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Starter Sample Cards -->
+      <div class="mt-6 space-y-3">
+        <div class="hero-seq-label flex items-center justify-between px-1">
+          <span class="text-xs font-medium text-zinc-400">Start with a sample dataset</span>
+          <span class="text-[11px] text-zinc-500">1-click analysis</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            type="button"
+            data-sample="ecommerce"
+            class="hero-seq-card-1 sample-dataset-btn hover-lift surface-card rounded-xl p-4 text-left cursor-pointer"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-sm font-medium text-zinc-100">E-Commerce Sales Trends 2026</span>
+              <span class="text-[11px] font-mono text-indigo-300 bg-indigo-500/10 px-2 py-0.5 rounded-md tabular-nums">
+                24 rows
+              </span>
+            </div>
+            <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">
+              Monthly revenue, ad spend, discounts, and return-rate anomalies across 4 regions.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            data-sample="marketplace"
+            class="hero-seq-card-2 sample-dataset-btn hover-lift surface-card rounded-xl p-4 text-left cursor-pointer"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-sm font-medium text-zinc-100">Digital Marketplace Item Prices</span>
+              <span class="text-[11px] font-mono text-teal-300 bg-teal-500/10 px-2 py-0.5 rounded-md tabular-nums">
+                24 rows
+              </span>
+            </div>
+            <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">
+              Supply counts, demand scores, 7-day price deltas, and 24h trading volume.
+            </p>
+          </button>
+        </div>
+
+        <div class="hero-seq-card-3 flex flex-wrap items-center justify-center gap-2 pt-2">
+          <button
+            type="button"
+            data-goal="Find top growth drivers and anomalies"
+            class="goal-chip px-3 py-1 rounded-full bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
+          >
+            Growth drivers &amp; anomalies
+          </button>
+          <button
+            type="button"
+            data-goal="Identify underpriced segments with high demand momentum"
+            class="goal-chip px-3 py-1 rounded-full bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
+          >
+            Underpriced high-demand segments
+          </button>
+          <button
+            type="button"
+            data-goal="Audit data quality, outliers, and concentration risk"
+            class="goal-chip px-3 py-1 rounded-full bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
+          >
+            Data quality &amp; risk audit
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Studio State 2: Active / Progressive Results Workspace -->
+    <main id="view-results" class="hidden max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <div
+        id="active-context-bar"
+        data-scroll-reveal
+        class="scroll-reveal surface-card rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+      >
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0 flex-1 basis-full sm:basis-auto">
+          <button
+            type="button"
+            id="btn-studio-back"
+            class="tactile-btn px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-zinc-200 whitespace-nowrap cursor-pointer shrink-0"
+          >
+            &larr; Back
+          </button>
+          <span
+            id="active-dataset-label"
+            class="text-xs font-mono text-zinc-200 bg-white/[0.05] border border-white/[0.08] px-2.5 py-1 rounded-md tabular-nums truncate max-w-full"
+          ></span>
+          <p id="active-goal-label" class="text-xs sm:text-sm text-zinc-300 truncate min-w-0 max-w-full sm:max-w-xl"></p>
+        </div>
+
+        <div class="results-action-row flex flex-wrap items-center gap-2 min-w-0 max-w-full">
+          <button
+            type="button"
+            id="btn-rerun-pipeline"
+            class="tactile-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-zinc-200 cursor-pointer"
+          >
+            <i data-lucide="rotate-cw" class="w-3.5 h-3.5 text-zinc-400"></i>
+            <span>Re-run</span>
+          </button>
+          <button
+            type="button"
+            id="btn-new-analysis"
+            class="btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+          >
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            <span>New Analysis</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Calm Live 3-Agent Stepper Bar -->
+      <section
+        id="agent-stepper-section"
+        data-scroll-reveal
+        class="scroll-reveal surface-card rounded-xl overflow-hidden"
+      >
+        <div class="px-4 py-3 border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-2.5 min-w-0">
+          <div class="flex flex-wrap items-center gap-2 min-w-0">
+            <span class="text-xs font-medium text-zinc-300">Pipeline Status</span>
+            <span
+              id="pipeline-overall-badge"
+              class="text-[11px] font-mono px-2 py-0.5 rounded-md bg-white/[0.05] text-zinc-300 border border-white/[0.08] tabular-nums"
+            >
+              READY
+            </span>
+          </div>
+
+          <button
+            type="button"
+            id="btn-toggle-logs"
+            aria-expanded="false"
+            class="tactile-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] text-[11px] font-medium text-zinc-300 tabular-nums min-w-0 max-w-full cursor-pointer"
+          >
+            <i data-lucide="terminal" class="w-3 h-3 text-zinc-400"></i>
+            <span id="toggle-logs-label">View Agent Logs</span>
+            <span id="total-log-count" class="text-zinc-500 font-mono">(0)</span>
+          </button>
+        </div>
+
+        <div class="p-4 flex flex-col md:flex-row items-stretch gap-1 md:gap-0">
+          <div
+            id="agent-step-1"
+            data-agent="agent-1"
+            data-status="IDLE"
+            class="stepper-step rounded-lg px-3.5 py-2.5 flex-1 flex items-center justify-between gap-2"
+          >
+            <div class="min-w-0">
+              <span class="text-[10px] font-mono text-zinc-500 uppercase">Step 01</span>
+              <p class="text-xs font-medium text-zinc-100 truncate">Data Architect &amp; SQL</p>
+            </div>
+            <span class="agent-status-badge inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-white/[0.04] text-zinc-400 shrink-0">
+              IDLE
+            </span>
+            <div class="stepper-progress-bar"></div>
+          </div>
+
+          <div id="connector-1-2" class="stepper-connector py-0.5 md:py-0 md:px-1.5" aria-hidden="true">
+            <div class="stepper-line"></div>
+          </div>
+
+          <div
+            id="agent-step-2"
+            data-agent="agent-2"
+            data-status="IDLE"
+            class="stepper-step rounded-lg px-3.5 py-2.5 flex-1 flex items-center justify-between gap-2"
+          >
+            <div class="min-w-0">
+              <span class="text-[10px] font-mono text-zinc-500 uppercase">Step 02</span>
+              <p class="text-xs font-medium text-zinc-100 truncate">Quant Strategist</p>
+            </div>
+            <span class="agent-status-badge inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-white/[0.04] text-zinc-400 shrink-0">
+              IDLE
+            </span>
+            <div class="stepper-progress-bar"></div>
+          </div>
+
+          <div id="connector-2-3" class="stepper-connector py-0.5 md:py-0 md:px-1.5" aria-hidden="true">
+            <div class="stepper-line"></div>
+          </div>
+
+          <div
+            id="agent-step-3"
+            data-agent="agent-3"
+            data-status="IDLE"
+            class="stepper-step rounded-lg px-3.5 py-2.5 flex-1 flex items-center justify-between gap-2"
+          >
+            <div class="min-w-0">
+              <span class="text-[10px] font-mono text-zinc-500 uppercase">Step 03</span>
+              <p class="text-xs font-medium text-zinc-100 truncate">Visualizer</p>
+            </div>
+            <span class="agent-status-badge inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-white/[0.04] text-zinc-400 shrink-0">
+              IDLE
+            </span>
+            <div class="stepper-progress-bar"></div>
+          </div>
+        </div>
+
+        <div id="agent-logs-drawer" class="hidden border-t border-white/[0.07] bg-[#0e0f13] p-4">
+          <div
+            id="unified-log-stream"
+            class="h-36 overflow-y-auto font-mono text-[11px] leading-relaxed text-zinc-400 space-y-1 tabular-nums"
+          ></div>
+        </div>
+      </section>
+
+      <!-- Graceful Inline Rate-Limit / Connection Error Banner (Studio) -->
+      <div
+        id="studio-error-banner"
+        class="hidden surface-card rounded-xl p-4 sm:p-5 border border-rose-500/35 bg-rose-500/10 flex flex-wrap items-center justify-between gap-3"
+        role="alert"
+      >
+        <div class="space-y-1 max-w-2xl">
+          <p class="text-sm font-semibold text-zinc-100">Connection Notice</p>
+          <p id="studio-error-message" class="text-xs sm:text-sm text-zinc-200 leading-relaxed"></p>
+        </div>
+        <button
+          type="button"
+          id="btn-studio-error-settings"
+          class="btn-primary px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer shrink-0"
+        >
+          Open Settings
+        </button>
+      </div>
+
+      <div
+        id="analysis-loading-state"
+        class="surface-card rounded-xl p-8 text-center space-y-2"
+      >
+        <p class="text-sm font-medium text-zinc-200">Unpacking your dataset...</p>
+        <p id="loading-stage-hint" class="text-xs text-zinc-400">
+          Agent 01 is auditing schema health and generating SQL queries.
+        </p>
+      </div>
+
+      <section id="section-verdict" class="hidden space-y-4">
+        <div data-scroll-reveal class="scroll-reveal surface-card rounded-xl p-5 sm:p-6 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+              TL;DR Verdict
+            </h2>
+            <span
+              id="verdict-mode-badge"
+              class="text-[11px] font-mono text-zinc-400 bg-white/[0.04] px-2 py-0.5 rounded-md"
+            ></span>
+          </div>
+          <p id="executive-summary-text" class="text-sm sm:text-[15px] text-zinc-200 leading-relaxed"></p>
+        </div>
+
+        <div id="kpi-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+      </section>
+
+      <section id="section-charts" class="hidden space-y-3">
+        <div class="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+            Visual Story
+          </h2>
+          <p id="chart-recommendation-note" class="text-xs text-zinc-500"></p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div data-scroll-reveal class="scroll-reveal surface-card rounded-xl p-5 flex flex-col">
+            <div class="mb-4">
+              <h3 id="chart-primary-title" class="text-sm font-semibold text-zinc-100"></h3>
+              <p id="chart-primary-subtitle" class="text-[11px] font-mono text-zinc-500 mt-0.5"></p>
+            </div>
+            <div class="relative h-72 sm:h-80 w-full">
+              <canvas id="chart-primary"></canvas>
+            </div>
+          </div>
+
+          <div data-scroll-reveal style="--reveal-delay: 80ms" class="scroll-reveal surface-card rounded-xl p-5 flex flex-col">
+            <div class="mb-4">
+              <h3 id="chart-secondary-title" class="text-sm font-semibold text-zinc-100"></h3>
+              <p id="chart-secondary-subtitle" class="text-[11px] font-mono text-zinc-500 mt-0.5"></p>
+            </div>
+            <div class="relative h-72 sm:h-80 w-full">
+              <canvas id="chart-secondary"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="section-insights" class="hidden space-y-3">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400 px-0.5">
+          Key Takeaways
+        </h2>
+        <div id="insights-list" class="grid grid-cols-1 md:grid-cols-3 gap-3.5"></div>
+      </section>
+
+      <section id="section-workbench" data-scroll-reveal class="scroll-reveal surface-card rounded-xl overflow-hidden">
+        <button
+          type="button"
+          id="btn-toggle-workbench"
+          aria-expanded="false"
+          class="w-full px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors cursor-pointer"
+        >
+          <div class="flex flex-wrap items-center gap-2.5 min-w-0">
+            <span class="text-xs sm:text-sm font-semibold text-zinc-200">
+              Deep Dive &amp; Technical Workbench
+            </span>
+            <span
+              id="workbench-meta-pill"
+              class="text-[11px] font-mono text-zinc-400 bg-white/[0.04] border border-white/[0.06] px-2 py-0.5 rounded-md tabular-nums"
+            >
+              SQL &middot; Audit &middot; Agent JSON &middot; Raw Data
+            </span>
+          </div>
+
+          <span class="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 shrink-0">
+            <span id="workbench-toggle-label">Expand</span>
+            <i data-lucide="chevron-down" id="workbench-chevron" class="w-4 h-4 transition-transform"></i>
+          </span>
+        </button>
+
+        <div id="workbench-body" class="hidden border-t border-white/[0.08]">
+          <div class="px-4 sm:px-5 border-b border-white/[0.08] flex items-center gap-6 overflow-x-auto" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected="true"
+              data-wb-tab="sql"
+              class="workbench-tab py-3 text-xs font-medium whitespace-nowrap border-b-2 border-indigo-500 text-zinc-100 transition-colors"
+            >
+              SQL &amp; Audit
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              data-wb-tab="json"
+              class="workbench-tab py-3 text-xs font-medium whitespace-nowrap border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 transition-colors"
+            >
+              Agent JSON
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              data-wb-tab="data"
+              class="workbench-tab py-3 text-xs font-medium whitespace-nowrap border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 transition-colors"
+            >
+              Raw Data
+            </button>
+          </div>
+
+          <div id="wb-panel-sql" class="wb-panel divide-y divide-white/[0.07]">
+            <div class="p-5 space-y-4">
+              <div class="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                    Data Health Score
+                  </p>
+                  <div class="flex items-baseline gap-1.5 mt-1">
+                    <span id="health-score-value" class="text-2xl font-semibold text-zinc-100 tabular-nums">&mdash;</span>
+                    <span class="text-xs font-mono text-zinc-500">/ 100</span>
+                  </div>
+                </div>
+                <span id="audit-summary-pill" class="text-xs font-mono text-zinc-400 tabular-nums">
+                  Awaiting audit
+                </span>
+              </div>
+
+              <div class="w-full h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
+                <div
+                  id="health-score-bar"
+                  class="h-full bg-indigo-500 transition-all duration-300 rounded-full"
+                  style="width: 0%"
+                ></div>
+              </div>
+
+              <ul id="audit-notes-container" class="hidden space-y-1.5 pt-1 text-xs text-zinc-300"></ul>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-white/[0.07]">
+              <div class="flex flex-col">
+                <div class="px-4 py-2.5 bg-white/[0.02] border-b border-white/[0.07] flex items-center justify-between gap-2">
+                  <span class="text-xs font-mono text-zinc-300">01 / Data Cleaning SQL</span>
+                  <button
+                    type="button"
+                    id="btn-copy-cleaning-sql"
+                    class="px-2.5 py-1 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] font-medium text-zinc-200 transition-colors"
+                  >
+                    Copy SQL
+                  </button>
+                </div>
+                <pre
+                  id="cleaning-sql-output"
+                  class="p-4 flex-1 overflow-x-auto bg-[#0e0f13] font-mono text-xs leading-relaxed text-zinc-300"
+                >-- Pending Agent 01</pre>
+              </div>
+
+              <div class="flex flex-col">
+                <div class="px-4 py-2.5 bg-white/[0.02] border-b border-white/[0.07] flex items-center justify-between gap-2">
+                  <span class="text-xs font-mono text-zinc-300">02 / Analytical Aggregation SQL</span>
+                  <button
+                    type="button"
+                    id="btn-copy-analysis-sql"
+                    class="px-2.5 py-1 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] font-medium text-zinc-200 transition-colors"
+                  >
+                    Copy SQL
+                  </button>
+                </div>
+                <pre
+                  id="analysis-sql-output"
+                  class="p-4 flex-1 overflow-x-auto bg-[#0e0f13] font-mono text-xs leading-relaxed text-zinc-300"
+                >-- Pending Agent 01</pre>
+              </div>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead class="bg-white/[0.02] border-b border-white/[0.07] text-[11px] font-mono text-zinc-400">
+                  <tr>
+                    <th class="px-4 py-2.5">Column</th>
+                    <th class="px-4 py-2.5">Type</th>
+                    <th class="px-4 py-2.5">Completeness</th>
+                    <th class="px-4 py-2.5">Unique</th>
+                    <th class="px-4 py-2.5">Range / Sample</th>
+                  </tr>
+                </thead>
+                <tbody id="data-audit-body" class="divide-y divide-white/[0.06] text-zinc-300"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="wb-panel-json" class="wb-panel hidden divide-y divide-white/[0.07]">
+            <div class="p-4 sm:p-5 space-y-4">
+              <div class="rounded-lg border border-white/[0.08] bg-[#0e0f13] overflow-hidden">
+                <div class="px-3.5 py-2 border-b border-white/[0.07] flex items-center justify-between text-xs font-mono text-zinc-400">
+                  <span>Agent 01 &rarr; Agent 02 (Architect Handoff)</span>
+                  <button type="button" data-agent="agent-1" class="copy-json-btn text-zinc-300 hover:text-white">Copy JSON</button>
+                </div>
+                <pre id="json-view-agent-1" class="p-3.5 max-h-52 overflow-auto font-mono text-[11px] leading-relaxed text-zinc-300 tabular-nums">// Pending execution</pre>
+              </div>
+
+              <div class="rounded-lg border border-white/[0.08] bg-[#0e0f13] overflow-hidden">
+                <div class="px-3.5 py-2 border-b border-white/[0.07] flex items-center justify-between text-xs font-mono text-zinc-400">
+                  <span>Agent 02 &rarr; Agent 03 (Strategist Handoff)</span>
+                  <button type="button" data-agent="agent-2" class="copy-json-btn text-zinc-300 hover:text-white">Copy JSON</button>
+                </div>
+                <pre id="json-view-agent-2" class="p-3.5 max-h-52 overflow-auto font-mono text-[11px] leading-relaxed text-zinc-300 tabular-nums">// Pending execution</pre>
+              </div>
+
+              <div class="rounded-lg border border-white/[0.08] bg-[#0e0f13] overflow-hidden">
+                <div class="px-3.5 py-2 border-b border-white/[0.07] flex items-center justify-between text-xs font-mono text-zinc-400">
+                  <span>Agent 03 &rarr; Chart.js Payloads</span>
+                  <button type="button" data-agent="agent-3" class="copy-json-btn text-zinc-300 hover:text-white">Copy JSON</button>
+                </div>
+                <pre id="json-view-agent-3" class="p-3.5 max-h-52 overflow-auto font-mono text-[11px] leading-relaxed text-zinc-300 tabular-nums">// Pending execution</pre>
+              </div>
+            </div>
+          </div>
+
+          <div id="wb-panel-data" class="wb-panel hidden">
+            <div class="px-4 py-2.5 bg-white/[0.02] border-b border-white/[0.07] flex items-center justify-between">
+              <span class="text-xs font-medium text-zinc-300">Sample Rows (First 10)</span>
+              <span id="preview-meta-badge" class="text-xs font-mono text-zinc-400 tabular-nums"></span>
+            </div>
+            <div class="overflow-x-auto max-h-80">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead
+                  id="preview-table-head"
+                  class="sticky top-0 z-10 bg-[#181a20] border-b border-white/[0.08] text-[11px] font-mono text-zinc-400"
+                ></thead>
+                <tbody id="preview-table-body" class="divide-y divide-white/[0.06] text-zinc-300"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- =========================================================
+       Shared Settings Modal
+       ========================================================= -->
+  <div
+    id="settings-modal"
+    class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="settings-modal-title"
+  >
+    <div class="settings-surface w-full max-w-md rounded-2xl divide-y">
+      <div class="settings-divider px-5 py-4 flex items-center justify-between">
+        <div>
+          <h2 id="settings-modal-title" class="text-sm font-bold">
+            Gemini API &amp; Model Settings
+          </h2>
+          <p class="settings-muted text-xs mt-0.5">
+            Free built-in server active &middot; Personal BYOK is optional
+          </p>
+        </div>
+        <button
+          type="button"
+          id="btn-close-settings"
+          class="settings-muted p-1.5 rounded-lg hover:opacity-80 transition-opacity"
+          aria-label="Close settings"
+        >
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form id="settings-form" class="settings-divider p-5 space-y-4">
+        <div class="settings-callout rounded-xl p-3.5 text-xs leading-relaxed">
+          <strong>Hnfz Analyst works out-of-the-box for free</strong> via our built-in Cloudflare proxy server. Entering your own Gemini API key below is completely optional—ideal if the free server is busy or you prefer your own quota.
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <label for="input-api-key" class="settings-label text-xs font-semibold">
+              Optional Gemini API Key (BYOK)
+            </label>
+            <a
+              href="https://aistudio.google.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="settings-link text-[11px] font-mono font-semibold underline underline-offset-2"
+            >
+              Get free key at aistudio.google.com &nearr;
+            </a>
+          </div>
+          <div class="relative">
+            <input
+              type="password"
+              id="input-api-key"
+              autocomplete="off"
+              placeholder="Leave blank to use Free Server, or paste AIzaSy..."
+              class="settings-input w-full rounded-lg outline-none pl-3 pr-14 py-2 text-xs font-mono"
+            />
+            <button
+              type="button"
+              id="btn-toggle-key-visibility"
+              class="settings-muted absolute right-2 top-1/2 -translate-y-1/2 px-2 py-0.5 text-[11px] font-mono"
+            >
+              Show
+            </button>
+          </div>
+          <p class="settings-muted text-[11px] mt-1.5">
+            Saved locally in your browser's <code class="font-mono">localStorage</code> only.
+          </p>
+        </div>
+
+        <div>
+          <label for="input-model-name" class="block settings-label text-xs font-semibold mb-1.5">
+            Model Name
+          </label>
+          <input
+            type="text"
+            id="input-model-name"
+            value="gemini-3-flash-preview"
+            placeholder="gemini-3-flash-preview"
+            class="settings-input w-full rounded-lg outline-none px-3 py-2 text-xs font-mono"
+          />
+          <div class="flex flex-wrap gap-1.5 mt-2">
+            <button
+              type="button"
+              data-model-preset="gemini-3-flash-preview"
+              class="model-preset-btn settings-secondary-btn text-[11px] font-mono px-2.5 py-0.5 rounded-md"
+            >
+              gemini-3-flash-preview
+            </button>
+            <button
+              type="button"
+              data-model-preset="gemini-flash-lite-latest"
+              class="model-preset-btn settings-secondary-btn text-[11px] font-mono px-2.5 py-0.5 rounded-md"
+            >
+              gemini-flash-lite-latest
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+          <button
+            type="button"
+            id="btn-clear-settings"
+            class="settings-secondary-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-opacity hover:opacity-85"
+          >
+            Clear Key (Use Free Server)
+          </button>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              id="btn-cancel-settings"
+              class="settings-secondary-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-opacity hover:opacity-85"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              class="settings-save-btn px-4 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
+            >
+              Save
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div
+    id="toast-container"
+    class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none px-4 sm:px-0"
+    aria-live="polite"
+  ></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

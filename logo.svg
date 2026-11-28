@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 116 38" width="116" height="38" fill="none" role="img" aria-label="Hnfz Analyst">
+  <style>
+    .logo-h { stroke: #2546F0; }
+    .logo-word { stroke: #111827; }
+    .logo-spark-line { stroke: #2546F0; }
+    .logo-dot { fill: #D9F99D; stroke: #111827; }
+    .logo-star { fill: #2546F0; }
+    .logo-sub { fill: #4B5563; font-family: 'Space Mono', 'JetBrains Mono', ui-monospace, monospace; font-size: 8.4px; font-weight: 700; letter-spacing: 3.3px; }
+    @media (prefers-color-scheme: dark) {
+      .logo-h { stroke: #FFFFFF; }
+      .logo-word { stroke: #F4F4F5; }
+      .logo-spark-line { stroke: #D9F99D; }
+      .logo-dot { fill: #D9F99D; stroke: #111216; }
+      .logo-star { fill: #D9F99D; }
+      .logo-sub { fill: #A1A1AA; }
+    }
+  </style>
+
+  <!-- Capital 'H' (organic hand-crafted geometric strokes) -->
+  <path class="logo-h" d="M5 4.8C5.1 10.6 4.9 17.2 5 22.8M18.2 4.5C18.4 10.4 18.1 17.1 18.3 22.8M5.2 13.8C9.4 13.1 14 13.1 18.1 13.6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Organic geometric 'nfz' -->
+  <path class="logo-word" d="M25.2 11.2C25.3 15 25.2 19 25.2 22.8M25.4 14.6C27.2 11.2 31.4 10.8 34 12.4C36 13.6 36.2 16.2 36.2 22.8" stroke-width="2.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="logo-word" d="M50.6 5.6C47.4 4.8 45.2 6.5 45.2 10.2V22.8M42 12.6H49.8" stroke-width="2.65" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="logo-word" d="M54.6 11.8H66.2L54.4 22.6H66.8" stroke-width="2.65" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Playful upward-trending spark curve + Acid Lime dot -->
+  <path class="logo-spark-line" d="M72.5 17.8L78.8 12.6L83.4 15.2L91.8 6.8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="logo-dot" cx="94.2" cy="5.6" r="3.2" stroke-width="1.4"/>
+  <path class="logo-star" d="M103.5 3.2L104.4 5.7L106.9 6.6L104.4 7.5L103.5 10L102.6 7.5L100.1 6.6L102.6 5.7Z"/>
+
+  <!-- Spaced lowercase monospace 'analyst' -->
+  <text x="4.5" y="34.8" class="logo-sub">analyst</text>
+</svg>
