@@ -499,6 +499,22 @@ body[data-mode="studio"] .toast-item {
   box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
 }
 
+.lab-field-box {
+  background-color: var(--studio-canvas);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: border-color 0.18s var(--ease-silk), background-color 0.18s var(--ease-silk);
+}
+
+.lab-field-box:focus {
+  border-color: rgba(99, 102, 241, 0.6);
+  background-color: #13151b;
+}
+
+.sample-dataset-btn.is-selected {
+  border-color: rgba(99, 102, 241, 0.65);
+  background-color: rgba(99, 102, 241, 0.09);
+}
+
 .btn-primary {
   background-color: var(--studio-accent);
   color: #ffffff;

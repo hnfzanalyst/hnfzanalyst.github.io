@@ -93,14 +93,14 @@ function abortActivePipeline() {
     if (dom.btnPulseLaunch) dom.btnPulseLaunch.disabled = false;
     if (dom.btnPulseRerun) dom.btnPulseRerun.disabled = false;
     if (dom.btnPulseNew) dom.btnPulseNew.disabled = false;
-    if (dom.pulseLaunchLabel) dom.pulseLaunchLabel.textContent = 'Cek Pulse →';
+    if (dom.pulseLaunchLabel) dom.pulseLaunchLabel.textContent = 'Cek Radar →';
   }
   if (state.studio.isRunning) {
     state.studio.isRunning = false;
     if (dom.btnLaunchPipeline) dom.btnLaunchPipeline.disabled = false;
     if (dom.btnRerunPipeline) dom.btnRerunPipeline.disabled = false;
     if (dom.btnNewAnalysis) dom.btnNewAnalysis.disabled = false;
-    if (dom.launchBtnText) dom.launchBtnText.textContent = 'Analyze';
+    if (dom.launchBtnText) dom.launchBtnText.textContent = 'Jalankan Lab →';
   }
 }
 
@@ -335,17 +335,19 @@ function cacheDom() {
   dom.pulseJson2 = document.getElementById('pulse-json-2');
   dom.pulseJson3 = document.getElementById('pulse-json-3');
 
-  // Studio DOM
+  // Lab (Studio) DOM
   dom.viewEntry = document.getElementById('view-entry');
   dom.viewResults = document.getElementById('view-results');
   dom.csvDropzone = document.getElementById('csv-dropzone');
   dom.csvFileInput = document.getElementById('csv-file-input');
+  dom.labRawDataInput = document.getElementById('lab-raw-data-input');
   dom.btnAttachCsv = document.getElementById('btn-attach-csv');
   dom.datasetStatusChip = document.getElementById('dataset-status-chip');
   dom.datasetChipName = document.getElementById('dataset-chip-name');
   dom.btnClearDataset = document.getElementById('btn-clear-dataset');
   dom.dropHintText = document.getElementById('drop-hint-text');
   dom.businessGoalInput = document.getElementById('business-goal-input');
+  dom.btnResetLab = document.getElementById('btn-reset-lab');
   dom.btnLaunchPipeline = document.getElementById('btn-launch-pipeline');
   dom.launchBtnText = document.getElementById('launch-btn-text');
 
@@ -528,6 +530,11 @@ function setAppMode(nextMode, { fromPopState = false, initialLoad = false } = {}
   const isPulse = state.appMode === 'pulse';
   dom.modePulseShell.classList.toggle('hidden', !isPulse);
   dom.modeStudioShell.classList.toggle('hidden', isPulse);
+
+  // Ensure Lab entry starts clean with zero auto-fill when switching from Radar to Lab
+  if (!isPulse && modeChanged && !state.studio.lastReport && !state.studio.isRunning) {
+    resetLabInputs({ silent: true });
+  }
 
   if (!fromPopState) {
     const activeView = isPulse
@@ -1105,7 +1112,7 @@ async function handlePulseLaunch(overrideQuestion = null) {
       state.pulse.isRunning = false;
       dom.btnPulseLaunch.disabled = false;
       dom.btnPulseRerun.disabled = false;
-      dom.pulseLaunchLabel.textContent = 'Cek Pulse →';
+      dom.pulseLaunchLabel.textContent = 'Cek Radar →';
     }
   }
 }
@@ -1132,20 +1139,20 @@ function buildPulseMarkdownReport() {
     .join('\n');
 
   return [
-    `# Hnfz Analyst (Pulse) — Market Brief`,
+    `# Hnfz Analyst (Radar) — Ringkasan Pasar`,
     ``,
-    `- **Topik**: ${question}`,
+    `- **Topik Radar**: ${question}`,
     `- **Status Pasar**: ${strategist.marketStatusBadge}`,
-    `- **Engine**: ${routingMode} (${modelName})`,
-    `- **Generated**: ${completedAt}`,
+    `- **Mesin AI**: ${routingMode} (${modelName})`,
+    `- **Waktu Dibuat**: ${completedAt}`,
     ``,
     `## TL;DR Verdict`,
     ``,
     strategist.tldrVerdict,
     ``,
-    `## Key Pulse Metrics`,
+    `## Metrik Utama Radar`,
     ``,
-    `| Metric | Value | Trend | Artinya |`,
+    `| Metrik | Nilai | Tren | Artinya |`,
     `| :--- | :--- | :--- | :--- |`,
     statsLines,
     ``,
@@ -1157,9 +1164,9 @@ function buildPulseMarkdownReport() {
     ``,
     chalLines,
     ``,
-    `## Segment & Pricing Breakdown`,
+    `## Peta Segmen & Rentang Harga`,
     ``,
-    `| Segment | Price Range | Target Buyer | Trend | Share |`,
+    `| Segmen | Rentang Harga | Target Pembeli | Tren | Pangsa |`,
     `| :--- | :--- | :--- | :--- | :--- |`,
     segLines,
     ``,
@@ -1167,26 +1174,43 @@ function buildPulseMarkdownReport() {
 }
 
 /* =========================================================
-   MODE 2: STUDIO CONTROLLER
+   MODE 2: LAB CONTROLLER (BAHASA INDONESIA)
    ========================================================= */
+const DEFAULT_LAB_GOAL =
+  'Identifikasi pendorong utama performa, pola penting, anomali, serta rekomendasi strategis dari data ini.';
+
+const LAB_STATUS_LABELS = {
+  [AGENT_STATUS.IDLE]: 'SIAP',
+  [AGENT_STATUS.THINKING]: 'MEMPROSES',
+  [AGENT_STATUS.HANDING_OFF]: 'OPER DATA',
+  [AGENT_STATUS.DONE]: 'SELESAI',
+  [AGENT_STATUS.ERROR]: 'GAGAL',
+};
+
 function hideStudioErrorBanner() {
   dom.studioErrorBanner.classList.add('hidden');
   dom.studioErrorMessage.textContent = '';
 }
 
 function showStudioErrorBanner(err) {
-  const msg = err?.isProxyOverload ? PROXY_BUSY_MESSAGE : err?.message || 'Analysis failed.';
+  const msg = err?.isProxyOverload
+    ? PROXY_BUSY_MESSAGE
+    : err?.message || 'Gagal menjalankan analisis Lab.';
   dom.studioErrorMessage.textContent = msg;
   dom.studioErrorBanner.classList.remove('hidden');
   dom.analysisLoadingState.classList.add('hidden');
 }
 
-function showEntryView({ syncHistory = true, skipTransition = false } = {}) {
+function showEntryView({ syncHistory = true, skipTransition = false, clearInputs = false } = {}) {
   const wasInResults = !dom.viewResults.classList.contains('hidden');
   abortActivePipeline();
   destroyStudioCharts();
   state.studio.lastReport = null;
   syncNavbarButtons();
+
+  if (clearInputs) {
+    resetLabInputs({ silent: true });
+  }
 
   dom.viewResults.classList.add('hidden');
   dom.viewEntry.classList.remove('hidden');
@@ -1196,6 +1220,7 @@ function showEntryView({ syncHistory = true, skipTransition = false } = {}) {
 
   resetStepperAndLogs();
   setWorkbenchOpen(false);
+  syncLabComposerUi();
   syncReadingProgress();
   if (syncHistory) {
     syncBackToEntryHistory('studio');
@@ -1209,13 +1234,15 @@ function showResultsView(goal, { pushHistory = true } = {}) {
   triggerViewCrossfade(dom.viewResults);
 
   if (state.studio.dataset) {
-    dom.activeDatasetLabel.textContent = `${state.studio.dataset.filename} · ${state.studio.dataset.rows.length} rows`;
+    const labelName = state.studio.dataset.sampleName || state.studio.dataset.filename;
+    dom.activeDatasetLabel.textContent = `${labelName} · ${state.studio.dataset.rows.length} baris`;
   }
   dom.activeGoalLabel.textContent = goal;
 
   hideStudioErrorBanner();
   dom.analysisLoadingState.classList.remove('hidden');
-  dom.loadingStageHint.textContent = 'Agent 01 is auditing schema health and generating SQL queries...';
+  dom.loadingStageHint.textContent =
+    'Agen 01 sedang mengaudit kesehatan skema data dan menyusun kueri SQL...';
   dom.sectionVerdict.classList.add('hidden');
   dom.sectionCharts.classList.add('hidden');
   dom.sectionInsights.classList.add('hidden');
@@ -1273,53 +1300,180 @@ function profileDataset(headers, rows) {
   });
 }
 
-function loadCsvText(csvText, filename, suggestedGoal = null, { silentToast = false } = {}) {
+function normalizePipeTableIfPresent(text) {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return text;
+  const pipeLines = lines.filter((l) => l.includes('|'));
+  if (pipeLines.length < 2 || pipeLines.length < lines.length * 0.7) return text;
+
+  const cleanedRows = lines
+    .filter((l) => !/^\|?[\s:-]+\|[\s|:-]*$/.test(l))
+    .map((l) =>
+      l
+        .replace(/^\|/, '')
+        .replace(/\|$/, '')
+        .split('|')
+        .map((cell) => {
+          const val = cell.trim();
+          return val.includes(',') || val.includes('"') ? `"${val.replace(/"/g, '""')}"` : val;
+        })
+        .join(',')
+    );
+  return cleanedRows.join('\n');
+}
+
+function parseFlexibleLabInput(rawInput, filename = 'data_lab.csv') {
   if (!window.Papa) {
-    showToast('PapaParse unavailable.');
-    return false;
+    showToast('Pustaka pemroses CSV belum siap.');
+    return null;
   }
 
-  const trimmedCsv = csvText.trim();
-  const parsed = window.Papa.parse(trimmedCsv, {
+  const trimmed = String(rawInput || '').trim();
+  if (!trimmed) return null;
+
+  const candidateText = normalizePipeTableIfPresent(trimmed);
+  const parsed = window.Papa.parse(candidateText, {
     header: true,
     dynamicTyping: true,
     skipEmptyLines: true,
   });
 
-  if (parsed.errors?.length && !parsed.data?.length) {
-    showToast(`CSV parse error: ${parsed.errors[0].message}`);
+  const headers = (parsed.meta?.fields || []).map((h) => String(h || '').trim()).filter(Boolean);
+  const rows = Array.isArray(parsed.data) ? parsed.data : [];
+
+  if (headers.length >= 2 && rows.length >= 1) {
+    const canonicalCsv = window.Papa.unparse(rows, { columns: headers });
+    const profile = profileDataset(headers, rows);
+    return {
+      filename,
+      rawCsv: canonicalCsv,
+      headers,
+      rows,
+      profile,
+    };
+  }
+
+  // Fallback for unstructured research notes / customer reviews / raw text lines
+  let segments = trimmed
+    .split(/\r?\n+/)
+    .map((line) => line.replace(/^[-*•\d.)\s]+/, '').trim())
+    .filter(Boolean);
+
+  if (segments.length <= 1) {
+    const bySentence = trimmed
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (bySentence.length > 1) segments = bySentence;
+  }
+
+  if (!segments.length) return null;
+
+  const noteHeaders = ['no_catatan', 'jenis_input', 'isi_catatan', 'jumlah_kata', 'panjang_karakter'];
+  const noteRows = segments.map((line, idx) => ({
+    no_catatan: idx + 1,
+    jenis_input: 'Catatan / Teks Mentah',
+    isi_catatan: line,
+    jumlah_kata: line.split(/\s+/).filter(Boolean).length,
+    panjang_karakter: line.length,
+  }));
+
+  const canonicalCsv = window.Papa.unparse(noteRows, { columns: noteHeaders });
+  const noteFilename = filename === 'data_lab.csv' ? 'catatan_riset_lab.csv' : filename;
+  const profile = profileDataset(noteHeaders, noteRows);
+
+  return {
+    filename: noteFilename,
+    rawCsv: canonicalCsv,
+    headers: noteHeaders,
+    rows: noteRows,
+    profile,
+  };
+}
+
+function highlightSelectedSampleCard(sampleId = null) {
+  document.querySelectorAll('.sample-dataset-btn').forEach((card) => {
+    card.classList.toggle('is-selected', Boolean(sampleId && card.dataset.sample === sampleId));
+  });
+}
+
+function syncLabComposerUi() {
+  const hasRawText = Boolean(dom.labRawDataInput?.value.trim());
+  const hasGoalText = Boolean(dom.businessGoalInput?.value.trim());
+  const hasDataset = Boolean(state.studio.dataset);
+  if (dom.btnResetLab) {
+    dom.btnResetLab.classList.toggle('hidden', !(hasRawText || hasGoalText || hasDataset));
+  }
+}
+
+function loadCsvText(
+  csvText,
+  filename,
+  suggestedGoal = null,
+  { silentToast = false, isSample = false, sampleId = null, sampleName = null, syncTextarea = false } = {}
+) {
+  const datasetObj = parseFlexibleLabInput(csvText, filename);
+  if (!datasetObj) {
+    showToast('Data tidak valid atau masih kosong.');
     return false;
   }
 
-  const headers = parsed.meta?.fields?.filter(Boolean) || [];
-  const rows = parsed.data || [];
+  state.studio.dataset = {
+    ...datasetObj,
+    isSample,
+    sampleId,
+    sampleName,
+    sourceRawText: syncTextarea ? csvText.trim() : null,
+  };
 
-  if (!headers.length || !rows.length) {
-    showToast('CSV contains no valid rows.');
-    return false;
+  if (syncTextarea && dom.labRawDataInput) {
+    dom.labRawDataInput.value = csvText.trim();
   }
 
-  const profile = profileDataset(headers, rows);
-  state.studio.dataset = { filename, rawCsv: trimmedCsv, headers, rows, profile };
-
-  if (suggestedGoal) {
+  if (suggestedGoal !== null && dom.businessGoalInput) {
     dom.businessGoalInput.value = suggestedGoal;
   }
 
+  highlightSelectedSampleCard(isSample ? sampleId : null);
   renderComposerDatasetChip();
   renderRawDataPreview();
-  renderDataAuditTable(profile, [], null);
+  renderDataAuditTable(datasetObj.profile, [], null);
+  syncLabComposerUi();
 
   if (!silentToast) {
-    showToast(`Attached ${filename} (${rows.length} rows)`);
+    showToast(`File dimuat: ${datasetObj.filename} (${datasetObj.rows.length} baris)`);
   }
   return true;
 }
 
 function clearDataset() {
+  const wasSample = Boolean(state.studio.dataset?.isSample);
   state.studio.dataset = null;
-  dom.csvFileInput.value = '';
+  if (dom.csvFileInput) dom.csvFileInput.value = '';
+  if (wasSample && dom.labRawDataInput) {
+    dom.labRawDataInput.value = '';
+  }
+  highlightSelectedSampleCard(null);
   renderComposerDatasetChip();
+  syncLabComposerUi();
+}
+
+function resetLabInputs({ silent = false } = {}) {
+  state.studio.dataset = null;
+  if (dom.csvFileInput) dom.csvFileInput.value = '';
+  if (dom.labRawDataInput) dom.labRawDataInput.value = '';
+  if (dom.businessGoalInput) dom.businessGoalInput.value = '';
+  highlightSelectedSampleCard(null);
+  renderComposerDatasetChip();
+  renderRawDataPreview();
+  renderDataAuditTable([], [], null);
+  syncLabComposerUi();
+  if (!silent) {
+    showToast('Input Lab telah dibersihkan.');
+  }
 }
 
 function renderComposerDatasetChip() {
@@ -1330,7 +1484,9 @@ function renderComposerDatasetChip() {
     return;
   }
 
-  dom.datasetChipName.textContent = `${state.studio.dataset.filename} (${state.studio.dataset.rows.length})`;
+  const prefix = state.studio.dataset.isSample ? 'Contoh dimuat: ' : 'File aktif: ';
+  const title = state.studio.dataset.sampleName || state.studio.dataset.filename;
+  dom.datasetChipName.textContent = `${prefix}${title} · ${state.studio.dataset.rows.length} baris`;
   dom.datasetStatusChip.classList.remove('hidden');
   dom.datasetStatusChip.classList.add('flex');
   dom.dropHintText.classList.add('hidden');
@@ -1346,7 +1502,7 @@ function renderRawDataPreview() {
 
   const { filename, headers, rows } = state.studio.dataset;
   const previewRows = rows.slice(0, MAX_PREVIEW_ROWS);
-  dom.previewMetaBadge.textContent = `${filename} · ${rows.length} rows × ${headers.length} cols`;
+  dom.previewMetaBadge.textContent = `${filename} · ${rows.length} baris × ${headers.length} kolom`;
 
   dom.previewTableHead.innerHTML = `<tr>${headers
     .map((h) => `<th class="px-3.5 py-2 whitespace-nowrap font-medium">${escapeHtml(h)}</th>`)
@@ -1378,7 +1534,7 @@ function renderDataAuditTable(profile, auditNotes = [], healthScore = null) {
   }
 
   if (!profile.length) {
-    dom.auditSummaryPill.textContent = 'Awaiting audit';
+    dom.auditSummaryPill.textContent = 'Menunggu audit';
     dom.auditNotesContainer.classList.add('hidden');
     dom.auditNotesContainer.innerHTML = '';
     dom.dataAuditBody.innerHTML = '';
@@ -1386,7 +1542,7 @@ function renderDataAuditTable(profile, auditNotes = [], healthScore = null) {
   }
 
   const zeroNullCount = profile.filter((c) => c.nullCount === 0).length;
-  dom.auditSummaryPill.textContent = `${profile.length} columns · ${zeroNullCount}/${profile.length} complete`;
+  dom.auditSummaryPill.textContent = `${profile.length} kolom · ${zeroNullCount}/${profile.length} lengkap`;
 
   if (auditNotes.length) {
     dom.auditNotesContainer.innerHTML = auditNotes
@@ -1429,7 +1585,7 @@ function setLogsOpen(open) {
   state.studio.logsOpen = open;
   dom.agentLogsDrawer.classList.toggle('hidden', !open);
   dom.btnToggleLogs.setAttribute('aria-expanded', String(open));
-  dom.toggleLogsLabel.textContent = open ? 'Hide Agent Logs' : 'View Agent Logs';
+  dom.toggleLogsLabel.textContent = open ? 'Tutup Log' : 'Log Agen';
 }
 
 function updateStudioConnectors() {
@@ -1461,17 +1617,20 @@ function setAgentStatus(agentId, status) {
     if (badgeEl) {
       const cls = STEP_BADGE_STYLES[status] || STEP_BADGE_STYLES[AGENT_STATUS.IDLE];
       badgeEl.className = `agent-status-badge inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono font-medium shrink-0 ${cls}`;
-      badgeEl.textContent = status;
+      badgeEl.textContent = LAB_STATUS_LABELS[status] || status;
     }
   }
 
   if (status === AGENT_STATUS.THINKING) {
     if (agentId === AGENT_IDS.ARCHITECT) {
-      dom.loadingStageHint.textContent = 'Agent 01 is auditing schema health and generating SQL queries...';
+      dom.loadingStageHint.textContent =
+        'Agen 01 sedang mengaudit kesehatan skema data dan menyusun kueri SQL...';
     } else if (agentId === AGENT_IDS.STRATEGIST) {
-      dom.loadingStageHint.textContent = 'Agent 02 is synthesizing KPIs, risks, and strategic insights...';
+      dom.loadingStageHint.textContent =
+        'Agen 02 sedang merangkum metrik utama, pola risiko, dan temuan strategis...';
     } else if (agentId === AGENT_IDS.VISUALIZER) {
-      dom.loadingStageHint.textContent = 'Agent 03 is composing interactive visualizations...';
+      dom.loadingStageHint.textContent =
+        'Agen 03 sedang merancang grafik perbandingan interaktif...';
     }
   } else if (status === AGENT_STATUS.ERROR) {
     setLogsOpen(true);
@@ -1491,12 +1650,12 @@ function resetStepperAndLogs() {
     [AGENT_IDS.STRATEGIST]: null,
     [AGENT_IDS.VISUALIZER]: null,
   };
-  dom.jsonView1.textContent = '// Pending execution';
-  dom.jsonView2.textContent = '// Pending execution';
-  dom.jsonView3.textContent = '// Pending execution';
+  dom.jsonView1.textContent = '// Menunggu eksekusi';
+  dom.jsonView2.textContent = '// Menunggu eksekusi';
+  dom.jsonView3.textContent = '// Menunggu eksekusi';
 
   hideStudioErrorBanner();
-  setPipelineBadge('READY', 'idle');
+  setPipelineBadge('SIAP', 'idle');
 }
 
 function appendUnifiedLog(agentId, level, message) {
@@ -1545,8 +1704,8 @@ function renderArchitectSection(architect) {
   state.studio.agentPayloads[AGENT_IDS.ARCHITECT] = architect;
   dom.jsonView1.textContent = JSON.stringify(architect, null, 2);
 
-  dom.cleaningSqlOutput.textContent = architect.cleaningSQL || '-- No cleaning SQL returned';
-  dom.analysisSqlOutput.textContent = architect.analysisSQL || '-- No analysis SQL returned';
+  dom.cleaningSqlOutput.textContent = architect.cleaningSQL || '-- Tidak ada kueri SQL pembersihan';
+  dom.analysisSqlOutput.textContent = architect.analysisSQL || '-- Tidak ada kueri SQL agregasi';
 
   if (state.studio.dataset?.profile) {
     renderDataAuditTable(
@@ -1556,7 +1715,7 @@ function renderArchitectSection(architect) {
     );
   }
 
-  dom.workbenchMetaPill.textContent = `Health ${architect.healthScore}/100 · 2 SQL Queries · ${state.studio.dataset?.rows.length || 0} Rows`;
+  dom.workbenchMetaPill.textContent = `Skor Kesehatan ${architect.healthScore}/100 · 2 Kueri SQL · ${state.studio.dataset?.rows.length || 0} Baris`;
 }
 
 function renderStrategistSection(strategist) {
@@ -1567,9 +1726,9 @@ function renderStrategistSection(strategist) {
   dom.executiveSummaryText.innerHTML = formatScannableSummary(strategist.executiveSummary);
 
   const trendBadge = {
-    up: { label: '↑ Up', cls: 'bg-emerald-500/12 text-emerald-300 border-emerald-500/25' },
-    down: { label: '↓ Down', cls: 'bg-rose-500/12 text-rose-300 border-rose-500/25' },
-    neutral: { label: '— Flat', cls: 'bg-white/[0.05] text-zinc-400 border-white/[0.08]' },
+    up: { label: '↑ Naik', cls: 'bg-emerald-500/12 text-emerald-300 border-emerald-500/25' },
+    down: { label: '↓ Turun', cls: 'bg-rose-500/12 text-rose-300 border-rose-500/25' },
+    neutral: { label: '— Stabil', cls: 'bg-white/[0.05] text-zinc-400 border-white/[0.08]' },
   };
 
   dom.kpiGrid.innerHTML = (strategist.keyMetrics || [])
@@ -1595,12 +1754,13 @@ function renderStrategistSection(strategist) {
       const impactCls = isHigh
         ? 'bg-indigo-500/15 text-indigo-300 border-indigo-400/30'
         : 'bg-amber-500/12 text-amber-300 border-amber-400/25';
+      const impactLabel = isHigh ? 'Dampak Tinggi' : 'Dampak Sedang';
       const delayMs = idx * 65;
       return `
       <article data-scroll-reveal style="--reveal-delay: ${delayMs}ms" class="scroll-reveal surface-card rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-3">
         <div class="space-y-2">
           <span class="inline-block text-[10px] font-mono font-medium uppercase px-2 py-0.5 rounded-md border ${impactCls}">
-            ${escapeHtml(item.impact)} Impact
+            ${impactLabel}
           </span>
           <h3 class="text-sm font-semibold text-zinc-100 leading-snug">${escapeHtml(item.title)}</h3>
           <p class="text-xs text-zinc-400 leading-relaxed">${escapeHtml(item.detail)}</p>
@@ -1785,7 +1945,7 @@ function setWorkbenchOpen(open) {
   state.studio.workbenchOpen = open;
   dom.workbenchBody.classList.toggle('hidden', !open);
   dom.btnToggleWorkbench.setAttribute('aria-expanded', String(open));
-  dom.workbenchToggleLabel.textContent = open ? 'Collapse' : 'Expand';
+  dom.workbenchToggleLabel.textContent = open ? 'Tutup Detail' : 'Buka Detail';
   dom.workbenchChevron.style.transform = open ? 'rotate(180deg)' : 'rotate(0deg)';
 }
 
@@ -1816,7 +1976,10 @@ function buildStudioMarkdownReport() {
     .join('\n');
 
   const insightLines = (strategist.insights || [])
-    .map((ins, i) => `${i + 1}. **[${ins.impact} Impact] ${ins.title}** — ${ins.detail}`)
+    .map((ins, i) => {
+      const impactText = ins.impact === 'High' ? 'Dampak Tinggi' : 'Dampak Sedang';
+      return `${i + 1}. **[${impactText}] ${ins.title}** — ${ins.detail}`;
+    })
     .join('\n');
 
   const auditNoteLines = (architect.auditNotes || []).map((n) => `- ${n}`).join('\n');
@@ -1829,43 +1992,43 @@ function buildStudioMarkdownReport() {
     .join('\n');
 
   return [
-    `# Hnfz Analyst (Studio) — Analysis Report`,
+    `# Hnfz Analyst (Lab) — Laporan Bedah Data`,
     ``,
-    `- **Dataset**: \`${filename}\` (${rows.length} rows, ${headers.length} columns)`,
-    `- **Objective**: ${goal}`,
-    `- **Engine**: ${routingMode} (${modelName})`,
-    `- **Generated**: ${completedAt}`,
+    `- **Sumber Data**: \`${filename}\` (${rows.length} baris, ${headers.length} kolom)`,
+    `- **Tujuan Analisis**: ${goal}`,
+    `- **Mesin AI**: ${routingMode} (${modelName})`,
+    `- **Waktu Dibuat**: ${completedAt}`,
     ``,
-    `## Executive Summary`,
+    `## Ringkasan Eksekutif`,
     ``,
     strategist.executiveSummary,
     ``,
-    `## Key Metrics`,
+    `## Metrik Utama`,
     ``,
-    `| Metric | Value | Trend |`,
+    `| Metrik | Nilai | Tren |`,
     `| :--- | :--- | :--- |`,
     kpiLines,
     ``,
-    `## Key Takeaways`,
+    `## Temuan Kunci & Rekomendasi`,
     ``,
     insightLines,
     ``,
-    `## Data Audit (Health Score: ${architect.healthScore}/100)`,
+    `## Audit Data (Skor Kesehatan: ${architect.healthScore}/100)`,
     ``,
     auditNoteLines,
     ``,
-    `| Column | Type | Completeness | Unique | Range / Sample |`,
+    `| Kolom | Tipe | Kelengkapan | Nilai Unik | Rentang / Contoh |`,
     `| :--- | :--- | :--- | :--- | :--- |`,
     profileLines,
     ``,
-    `## SQL Queries`,
+    `## Kueri SQL`,
     ``,
-    `### 1. Data Cleaning SQL`,
+    `### 1. SQL Pembersihan Data`,
     `\`\`\`sql`,
     architect.cleaningSQL,
     `\`\`\``,
     ``,
-    `### 2. Analytical Aggregation SQL`,
+    `### 2. SQL Agregasi Analitik`,
     `\`\`\`sql`,
     architect.analysisSQL,
     `\`\`\``,
@@ -1878,19 +2041,19 @@ function handleExportMarkdown() {
   const md = isPulse ? buildPulseMarkdownReport() : buildStudioMarkdownReport();
 
   if (!md) {
-    showToast('Run an analysis before exporting.');
+    showToast('Jalankan analisis terlebih dahulu sebelum ekspor .md.');
     return;
   }
 
   const slugSource = isPulse
-    ? state.pulse.lastReport?.question?.slice(0, 32) || 'pulse-market'
-    : state.studio.dataset?.filename?.replace(/\.csv$/i, '') || 'studio-analysis';
+    ? state.pulse.lastReport?.question?.slice(0, 32) || 'radar-pasar'
+    : state.studio.dataset?.filename?.replace(/\.csv$/i, '') || 'lab-data';
 
   const baseName = slugSource
     .replace(/[^a-zA-Z0-9_-]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .toLowerCase();
-  const prefix = isPulse ? 'hnfz-pulse' : 'hnfz-studio';
+  const prefix = isPulse ? 'hnfz-radar' : 'hnfz-lab';
 
   const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -1901,12 +2064,40 @@ function handleExportMarkdown() {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
-  showToast(`Exported ${prefix}-${baseName}.md`);
+  showToast(`Berhasil ekspor ${prefix}-${baseName}.md`);
 }
 
 async function handleLaunchStudioPipeline() {
+  const rawInputVal = dom.labRawDataInput?.value.trim() || '';
+
+  // Sync manual textarea edits if user pasted/edited text directly
+  if (rawInputVal && (!state.studio.dataset || state.studio.dataset.sourceRawText !== rawInputVal)) {
+    const fallbackName = state.studio.dataset?.isSample
+      ? state.studio.dataset.filename
+      : 'data_lab.csv';
+    const parsedManual = parseFlexibleLabInput(rawInputVal, fallbackName);
+    if (!parsedManual) {
+      showToast('Format data belum terbaca. Upload file .csv atau tempel tabel/catatan riset.');
+      dom.labRawDataInput?.focus();
+      return;
+    }
+    const stillMatchesSample =
+      state.studio.dataset?.isSample && state.studio.dataset.sourceRawText === rawInputVal;
+    state.studio.dataset = {
+      ...parsedManual,
+      isSample: Boolean(stillMatchesSample),
+      sampleId: stillMatchesSample ? state.studio.dataset.sampleId : null,
+      sampleName: stillMatchesSample ? state.studio.dataset.sampleName : null,
+      sourceRawText: rawInputVal,
+    };
+    renderComposerDatasetChip();
+    renderRawDataPreview();
+    renderDataAuditTable(parsedManual.profile, [], null);
+  }
+
   if (!state.studio.dataset) {
-    showToast('Attach a CSV file or select a sample dataset.');
+    showToast('Upload file .csv, tempel data mentah, atau klik salah satu data contoh.');
+    dom.labRawDataInput?.focus();
     return;
   }
 
@@ -1916,18 +2107,18 @@ async function handleLaunchStudioPipeline() {
   const runToken = ++activeRunToken;
   const isStale = () => controller.signal.aborted || runToken !== activeRunToken;
 
-  const goal = dom.businessGoalInput.value.trim() || 'Find top growth drivers and anomalies';
+  const goal = dom.businessGoalInput.value.trim() || DEFAULT_LAB_GOAL;
 
   state.studio.isRunning = true;
   state.studio.lastReport = null;
   syncNavbarButtons();
   dom.btnLaunchPipeline.disabled = true;
   dom.btnRerunPipeline.disabled = true;
-  dom.launchBtnText.textContent = 'Analyzing...';
+  dom.launchBtnText.textContent = 'Menganalisis...';
 
   resetStepperAndLogs();
   showResultsView(goal);
-  setPipelineBadge('RUNNING', 'running');
+  setPipelineBadge('BERJALAN', 'running');
 
   try {
     const result = await runMultiAgentPipeline(
@@ -1948,7 +2139,7 @@ async function handleLaunchStudioPipeline() {
         onHandoff: (_fromId, toId, summary) => {
           if (isStale()) return;
           const preview = summary.length > 96 ? `${summary.slice(0, 96)}...` : summary;
-          appendUnifiedLog(toId, 'handoff', `Received handoff: ${preview}`);
+          appendUnifiedLog(toId, 'handoff', `Oper data diterima: ${preview}`);
         },
         onAgentComplete: (agentId, partial) => {
           if (isStale()) return;
@@ -1973,11 +2164,11 @@ async function handleLaunchStudioPipeline() {
       completedAt: new Date().toISOString(),
     };
     syncNavbarButtons();
-    setPipelineBadge('COMPLETE', 'done');
+    setPipelineBadge('SELESAI', 'done');
   } catch (err) {
     if (err?.name === 'AbortError' || isStale()) return;
-    console.error('Studio pipeline error:', err);
-    setPipelineBadge('ERROR', 'error');
+    console.error('Lab pipeline error:', err);
+    setPipelineBadge('GANGGUAN', 'error');
     showStudioErrorBanner(err);
   } finally {
     if (runToken === activeRunToken) {
@@ -1985,7 +2176,7 @@ async function handleLaunchStudioPipeline() {
       state.studio.isRunning = false;
       dom.btnLaunchPipeline.disabled = false;
       dom.btnRerunPipeline.disabled = false;
-      dom.launchBtnText.textContent = 'Analyze';
+      dom.launchBtnText.textContent = 'Jalankan Lab →';
     }
   }
 }
@@ -1993,13 +2184,17 @@ async function handleLaunchStudioPipeline() {
 function handleFileUpload(file) {
   if (!file) return;
   if (!file.name.toLowerCase().endsWith('.csv') && file.type !== 'text/csv') {
-    showToast('Select a valid .csv file.');
+    showToast('Pilih file berformat .csv yang valid.');
     return;
   }
 
   const reader = new FileReader();
-  reader.onload = (e) => loadCsvText(String(e.target?.result || ''), file.name);
-  reader.onerror = () => showToast('Failed to read CSV file.');
+  reader.onload = (e) => {
+    const content = String(e.target?.result || '');
+    if (dom.labRawDataInput) dom.labRawDataInput.value = '';
+    loadCsvText(content, file.name, null, { isSample: false, syncTextarea: false });
+  };
+  reader.onerror = () => showToast('Gagal membaca file .csv.');
   reader.readAsText(file);
 }
 
@@ -2147,6 +2342,23 @@ function bindEvents() {
   });
 
   dom.btnClearDataset.addEventListener('click', clearDataset);
+  dom.btnResetLab?.addEventListener('click', () => resetLabInputs());
+
+  dom.labRawDataInput?.addEventListener('input', () => {
+    if (
+      state.studio.dataset?.isSample &&
+      dom.labRawDataInput.value.trim() !== state.studio.dataset.sourceRawText
+    ) {
+      state.studio.dataset = null;
+      highlightSelectedSampleCard(null);
+      renderComposerDatasetChip();
+    }
+    syncLabComposerUi();
+  });
+
+  dom.businessGoalInput?.addEventListener('input', () => {
+    syncLabComposerUi();
+  });
 
   document.querySelectorAll('.sample-dataset-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2154,15 +2366,15 @@ function bindEvents() {
       if (!sample) return;
       const loaded = loadCsvText(sample.csv, sample.filename, sample.suggestedGoal, {
         silentToast: true,
+        isSample: true,
+        sampleId: sample.id,
+        sampleName: sample.name,
+        syncTextarea: true,
       });
-      if (loaded) handleLaunchStudioPipeline();
-    });
-  });
-
-  document.querySelectorAll('.goal-chip').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      dom.businessGoalInput.value = chip.dataset.goal || '';
-      dom.businessGoalInput.focus();
+      if (loaded) {
+        dom.csvDropzone?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        showToast(`Contoh "${sample.name}" dimuat — klik Jalankan Lab → untuk mulai.`);
+      }
     });
   });
 
@@ -2173,10 +2385,17 @@ function bindEvents() {
     }
   });
 
+  dom.labRawDataInput?.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      handleLaunchStudioPipeline();
+    }
+  });
+
   dom.btnLaunchPipeline.addEventListener('click', handleLaunchStudioPipeline);
   dom.btnRerunPipeline.addEventListener('click', handleLaunchStudioPipeline);
   dom.btnStudioBack?.addEventListener('click', () => showEntryView());
-  dom.btnNewAnalysis.addEventListener('click', () => showEntryView());
+  dom.btnNewAnalysis.addEventListener('click', () => showEntryView({ clearInputs: true }));
 
   dom.btnToggleLogs.addEventListener('click', () => setLogsOpen(!state.studio.logsOpen));
   dom.btnToggleWorkbench.addEventListener('click', () =>
@@ -2190,10 +2409,10 @@ function bindEvents() {
   });
 
   dom.btnCopyCleaningSql.addEventListener('click', () =>
-    copyText(dom.cleaningSqlOutput.textContent, 'Copied')
+    copyText(dom.cleaningSqlOutput.textContent, 'SQL berhasil disalin')
   );
   dom.btnCopyAnalysisSql.addEventListener('click', () =>
-    copyText(dom.analysisSqlOutput.textContent, 'Copied')
+    copyText(dom.analysisSqlOutput.textContent, 'SQL berhasil disalin')
   );
 
   document.querySelectorAll('.copy-json-btn').forEach((btn) => {
@@ -2201,10 +2420,10 @@ function bindEvents() {
       const agentId = btn.dataset.agent;
       const payload = agentId ? state.studio.agentPayloads[agentId] : null;
       if (!payload) {
-        showToast('No JSON payload yet.');
+        showToast('Belum ada data JSON agen.');
         return;
       }
-      copyText(JSON.stringify(payload, null, 2), 'Copied JSON');
+      copyText(JSON.stringify(payload, null, 2), 'JSON berhasil disalin');
     });
   });
 }
@@ -2258,6 +2477,7 @@ function init() {
   window.addEventListener('scroll', scheduleReadingProgressSync, { passive: true });
   window.addEventListener('resize', scheduleReadingProgressSync, { passive: true });
   setAppMode('pulse', { fromPopState: true, initialLoad: true });
+  resetLabInputs({ silent: true });
   bindEvents();
   refreshIcons();
   setTimeout(() => {

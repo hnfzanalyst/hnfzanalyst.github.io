@@ -1,17 +1,17 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hnfz Analyst — Pulse &amp; Studio</title>
+  <title>Hnfz Analyst — Radar &amp; Lab</title>
   <meta
     name="description"
-    content="Hnfz Analyst — Dual-mode multi-agent AI market intelligence (Pulse) and CSV/SQL technical analytics workbench (Studio)."
+    content="Hnfz Analyst — Platform AI multi-agen: Radar untuk cek cepat tren &amp; pasar, serta Lab untuk membedah file .csv, tabel, atau catatan riset."
   />
-  <meta property="og:title" content="Hnfz Analyst — Pulse &amp; Studio" />
+  <meta property="og:title" content="Hnfz Analyst — Radar &amp; Lab" />
   <meta
     property="og:description"
-    content="Instant 3-agent market intelligence and CSV/SQL data analytics powered by Gemini."
+    content="Cek cepat sinyal pasar di Radar atau bedah data mendalam dengan 3 agen AI di Lab."
   />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://hnfzanalyst.github.io" />
@@ -140,11 +140,11 @@
           </span>
         </div>
 
-        <!-- Prominent Mode Switcher: [ Pulse ] | [ Studio ] -->
+        <!-- Prominent Mode Switcher: [ Radar ] | [ Lab ] -->
         <div
           class="nav-pill-group inline-flex items-center p-0.5 rounded-lg shrink-0"
           role="group"
-          aria-label="Workspace mode switcher"
+          aria-label="Pilih mode Radar atau Lab"
         >
           <button
             type="button"
@@ -152,7 +152,7 @@
             data-app-mode="pulse"
             class="px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-colors"
           >
-            Pulse
+            Radar
           </button>
           <button
             type="button"
@@ -160,7 +160,7 @@
             data-app-mode="studio"
             class="px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-colors"
           >
-            Studio
+            Lab
           </button>
         </div>
       </div>
@@ -170,7 +170,7 @@
         <span
           id="connection-status-pill"
           class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-mono font-bold whitespace-nowrap shrink-0"
-          title="Active Gemini API routing mode"
+          title="Status koneksi server Gemini API"
         >
           <span id="connection-status-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
           <span id="connection-status-text">Live &middot; Free</span>
@@ -182,7 +182,7 @@
             id="btn-export-md"
             disabled
             class="nav-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-medium whitespace-nowrap shrink-0"
-            title="Export analysis report as Markdown"
+            title="Ekspor laporan analisis ke Markdown (.md)"
           >
             <i data-lucide="download" class="w-3.5 h-3.5 opacity-70"></i>
             <span class="hidden sm:inline">Export .md</span>
@@ -193,7 +193,7 @@
             type="button"
             id="btn-open-settings"
             class="nav-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
-            title="Optional BYOK API key and model settings"
+            title="Pengaturan opsional API Key &amp; model Gemini"
           >
             <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 opacity-70"></i>
             <span>Settings</span>
@@ -209,23 +209,23 @@
   </header>
 
   <!-- =========================================================
-       MODE 1 SHELL: PULSE (Cobalt & Acid Lime Editorial Bento)
+       MODE 1 SHELL: RADAR (Cobalt & Acid Lime Editorial Bento)
        ========================================================= -->
   <div id="mode-pulse-shell">
-    <!-- Pulse State 1: Zero-Stress Hero Entry -->
+    <!-- Radar State 1: Zero-Stress Hero Entry -->
     <section
       id="pulse-view-entry"
       class="max-w-3xl mx-auto px-4 sm:px-6 min-h-[calc(100vh-3.5rem)] py-12 flex flex-col justify-center"
     >
       <div class="text-center space-y-3 mb-7">
         <span class="hero-seq-badge inline-block px-3 py-1 rounded-full bg-[#D9F99D] border-[1.5px] border-[#111827] font-mono text-[11px] font-bold uppercase tracking-wider text-[#111827]">
-          Pulse &middot; Market Vibe Check
+          RADAR &middot; MARKET VIBE CHECK
         </span>
         <h2 class="hero-seq-title text-3xl sm:text-5xl font-bold text-[#111827]">
           Kepo pasar apa hari ini?
         </h2>
-        <p class="hero-seq-subtitle text-sm sm:text-base text-[#4B5563] max-w-xl mx-auto">
-          Tanya santai soal produk, tren bisnis, atau segmen pasar apa aja—tanpa perlu upload CSV.
+        <p class="hero-seq-subtitle text-sm sm:text-base text-[#4B5563] max-w-2xl mx-auto">
+          Tanya santai soal produk, tren bisnis, atau segmen pasar apa aja.
         </p>
       </div>
 
@@ -248,18 +248,23 @@
             id="btn-pulse-launch"
             class="btn-pulse-primary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer shrink-0"
           >
-            <span id="pulse-launch-label">Cek Pulse &rarr;</span>
+            <span id="pulse-launch-label">Cek Radar &rarr;</span>
           </button>
         </div>
       </div>
 
-      <!-- Trending Prompt Chips (1-Click Launch) -->
-      <div class="mt-6 space-y-2.5">
-        <div class="hero-seq-label flex items-center justify-between px-1">
-          <span class="text-xs font-semibold text-[#4B5563]">Lagi rame dibahas &middot; klik buat langsung cek</span>
+      <!-- Popular Topics (1-Click Launch) -->
+      <div class="mt-8 sm:mt-9 space-y-3.5">
+        <div class="hero-seq-label flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 px-1">
+          <h3 class="text-[14px] sm:text-[15px] font-bold text-[#111827] tracking-tight m-0">
+            Coba Topik Populer
+          </h3>
+          <span class="text-[13px] text-[#4B5563]">
+            Klik salah satu untuk langsung cek
+          </span>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <button
             type="button"
             data-pulse-prompt="Status produk pensil di Indonesia sekarang gimana?"
@@ -302,7 +307,7 @@
       </div>
     </section>
 
-    <!-- Pulse State 2: Progressive Results Workspace -->
+    <!-- Radar State 2: Progressive Results Workspace -->
     <main id="pulse-view-results" class="hidden max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
       <!-- Compact Top Question & Stepper Bar -->
       <div data-scroll-reveal class="scroll-reveal bento-card rounded-2xl overflow-hidden">
@@ -316,7 +321,7 @@
               &larr; Kembali
             </button>
             <div class="min-w-0 flex-1">
-              <span class="text-[11px] font-mono uppercase tracking-wider text-[#4B5563]">Topik Pulse</span>
+              <span class="text-[11px] font-mono uppercase tracking-wider text-[#4B5563]">TOPIK RADAR</span>
               <p id="pulse-active-question" class="pulse-heading text-sm sm:text-base font-bold text-[#111827] truncate"></p>
             </div>
           </div>
@@ -619,28 +624,55 @@
   </div>
 
   <!-- =========================================================
-       MODE 2 SHELL: STUDIO (CSV + SQL + TECHNICAL WORKBENCH)
+       MODE 2 SHELL: LAB (BAHASA INDONESIA DATA & SQL WORKBENCH)
        ========================================================= -->
   <div id="mode-studio-shell" class="hidden">
-    <!-- Studio State 1: Initial Hero Entry -->
+    <!-- Lab State 1: Zero-Autofill Guided Entry -->
     <section
       id="view-entry"
-      class="max-w-3xl mx-auto px-4 sm:px-6 min-h-[calc(100vh-3.5rem)] py-12 flex flex-col justify-center"
+      class="max-w-3xl mx-auto px-4 sm:px-6 min-h-[calc(100vh-3.5rem)] py-10 sm:py-12 flex flex-col justify-center"
     >
-      <div class="text-center space-y-2.5 mb-8">
+      <div class="text-center space-y-3 mb-6">
+        <span class="hero-seq-badge inline-block px-3 py-1 rounded-full bg-indigo-500/15 border border-indigo-400/35 font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
+          LAB &middot; BEDAH DATA
+        </span>
         <h2 class="hero-seq-title text-2xl sm:text-4xl font-semibold text-zinc-50 tracking-tight">
-          What data should we unpack today?
+          Data apa yang ingin kita bedah hari ini?
         </h2>
-        <p class="hero-seq-subtitle text-sm text-zinc-400 max-w-xl mx-auto">
-          Drop a CSV or pick a sample dataset to run a 3-agent audit, strategic readout, and visual brief.
+        <p class="hero-seq-subtitle text-xs sm:text-sm text-zinc-400 max-w-2xl mx-auto leading-relaxed">
+          <strong class="text-zinc-200 font-semibold">Radar</strong> untuk cek cepat tren &amp; pasar tanpa perlu data &mdash; <strong class="text-zinc-200 font-semibold">Lab</strong> untuk membedah data mentah, file <code class="font-mono text-indigo-300">.csv</code>, tabel, atau catatan riset secara mendalam.
         </p>
       </div>
 
-      <!-- Unified Composer Card -->
+      <!-- Unified Lab Composer Card (Empty by Default) -->
       <div
         id="csv-dropzone"
         class="hero-seq-composer composer-card rounded-2xl p-4 sm:p-5 space-y-4"
       >
+        <!-- Compact 3-Step "Cara Pakai Lab" Guide -->
+        <div class="pb-3.5 border-b border-white/[0.08] space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-mono font-semibold uppercase tracking-wider text-indigo-300">
+              Cara Pakai Lab
+            </span>
+            <span class="text-[11px] text-zinc-500">Format: .csv &middot; tabel Excel &middot; teks mentah</span>
+          </div>
+          <ol class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-zinc-300 list-none m-0 p-0">
+            <li class="flex items-start gap-2 leading-snug">
+              <span class="font-mono font-semibold text-indigo-300 bg-indigo-500/12 border border-indigo-400/25 rounded px-1.5 py-0.5 text-[10px] shrink-0">1</span>
+              <span>Upload <code class="font-mono text-zinc-200">.csv</code> atau tempel data mentah / catatan riset</span>
+            </li>
+            <li class="flex items-start gap-2 leading-snug">
+              <span class="font-mono font-semibold text-indigo-300 bg-indigo-500/12 border border-indigo-400/25 rounded px-1.5 py-0.5 text-[10px] shrink-0">2</span>
+              <span>Tulis pertanyaan atau tujuan analisis yang ingin dicari</span>
+            </li>
+            <li class="flex items-start gap-2 leading-snug">
+              <span class="font-mono font-semibold text-indigo-300 bg-indigo-500/12 border border-indigo-400/25 rounded px-1.5 py-0.5 text-[10px] shrink-0">3</span>
+              <span>3 agen AI menyusun ringkasan eksekutif, temuan kunci &amp; grafik</span>
+            </li>
+          </ol>
+        </div>
+
         <input
           type="file"
           id="csv-file-input"
@@ -648,142 +680,202 @@
           class="hidden"
         />
 
-        <textarea
-          id="business-goal-input"
-          rows="3"
-          placeholder="Ask a question about your data — e.g., Find top growth drivers and anomalies..."
-          class="w-full bg-transparent border-0 outline-none text-sm sm:text-[15px] text-zinc-100 placeholder-zinc-500 resize-none leading-relaxed"
-        >Find top growth drivers and anomalies</textarea>
+        <!-- Input 1: Data Sumber (Wajib) -->
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="lab-raw-data-input" class="text-xs sm:text-[13px] font-semibold text-zinc-100">
+              1. Data Sumber <span class="font-normal text-zinc-400">(.csv / tempel tabel / teks mentah)</span>
+            </label>
+            <span class="text-[10px] font-mono font-semibold uppercase px-2 py-0.5 rounded bg-indigo-500/15 border border-indigo-400/30 text-indigo-200">
+              Wajib
+            </span>
+          </div>
 
-        <div class="pt-3 border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
           <div class="flex flex-wrap items-center gap-2 min-w-0">
             <button
               type="button"
               id="btn-attach-csv"
-              class="tactile-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-zinc-200 cursor-pointer"
+              class="tactile-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-xs font-medium text-zinc-200 cursor-pointer"
             >
-              <i data-lucide="paperclip" class="w-3.5 h-3.5 text-zinc-400"></i>
-              <span>Attach CSV</span>
+              <i data-lucide="upload" class="w-3.5 h-3.5 text-indigo-300"></i>
+              <span>Upload File .csv</span>
             </button>
 
             <div
               id="dataset-status-chip"
-              class="hidden items-center gap-2 px-2.5 py-1 rounded-lg bg-indigo-500/12 border border-indigo-400/30 text-xs text-indigo-200 max-w-[260px]"
+              class="hidden items-center gap-2 px-2.5 py-1 rounded-lg bg-indigo-500/15 border border-indigo-400/35 text-xs text-indigo-100 max-w-full sm:max-w-[360px]"
             >
               <span id="dataset-chip-name" class="font-mono text-[11px] truncate tabular-nums"></span>
               <button
                 type="button"
                 id="btn-clear-dataset"
-                class="text-indigo-300 hover:text-white shrink-0"
-                title="Remove file"
+                class="text-indigo-300 hover:text-white shrink-0 cursor-pointer"
+                title="Hapus data yang dimuat"
               >
                 <i data-lucide="x" class="w-3.5 h-3.5"></i>
               </button>
             </div>
 
-            <span id="drop-hint-text" class="text-[11px] text-zinc-500 hidden sm:inline">
-              or drag &amp; drop file here
+            <span id="drop-hint-text" class="text-[11px] text-zinc-500">
+              atau tarik &amp; lepas file .csv ke area ini (opsional jika tempel data di bawah)
             </span>
           </div>
 
-          <button
-            type="button"
-            id="btn-launch-pipeline"
-            class="btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-medium cursor-pointer shrink-0"
-          >
-            <span id="launch-btn-text">Analyze</span>
-            <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
-          </button>
+          <textarea
+            id="lab-raw-data-input"
+            rows="4"
+            placeholder="Tempel tabel CSV/Excel, rekap penjualan bulanan, ulasan pelanggan, atau catatan riset di sini...&#10;Contoh: bulan,produk,unit_terjual,omzet_juta,margin_persen"
+            class="lab-field-box w-full rounded-xl px-3.5 py-2.5 outline-none text-xs sm:text-[13px] font-mono text-zinc-100 placeholder-zinc-500 resize-y leading-relaxed"
+          ></textarea>
+        </div>
+
+        <!-- Input 2: Pertanyaan / Tujuan Analisis (Opsional) -->
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="business-goal-input" class="text-xs sm:text-[13px] font-semibold text-zinc-100">
+              2. Pertanyaan atau Tujuan Analisis
+            </label>
+            <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded bg-white/[0.05] border border-white/[0.09] text-zinc-400">
+              Opsional &middot; Otomatis jika kosong
+            </span>
+          </div>
+
+          <textarea
+            id="business-goal-input"
+            rows="2"
+            placeholder="Contoh: Produk &amp; kanal mana yang marginnya paling sehat? Apa penyebab lonjakan retur atau komplain pelanggan?"
+            class="lab-field-box w-full rounded-xl px-3.5 py-2.5 outline-none text-xs sm:text-sm text-zinc-100 placeholder-zinc-500 resize-none leading-relaxed"
+          ></textarea>
+        </div>
+
+        <div class="pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+          <span class="text-xs text-zinc-400">
+            3 agen: Arsitek Data &rarr; Strategis Kuantitatif &rarr; Visualisator
+          </span>
+
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              id="btn-reset-lab"
+              class="hidden tactile-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-xs font-medium text-zinc-300 cursor-pointer"
+            >
+              <span>Bersihkan</span>
+            </button>
+
+            <button
+              type="button"
+              id="btn-launch-pipeline"
+              class="btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold cursor-pointer shrink-0"
+            >
+              <span id="launch-btn-text">Jalankan Lab &rarr;</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      <!-- Starter Sample Cards -->
-      <div class="mt-6 space-y-3">
-        <div class="hero-seq-label flex items-center justify-between px-1">
-          <span class="text-xs font-medium text-zinc-400">Start with a sample dataset</span>
-          <span class="text-[11px] text-zinc-500">1-click analysis</span>
+      <!-- Optional Indonesian Sample Datasets (Click to Fill Only) -->
+      <div class="mt-8 sm:mt-9 space-y-3.5">
+        <div class="hero-seq-label flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 px-1">
+          <h3 class="text-[14px] sm:text-[15px] font-bold text-zinc-100 tracking-tight m-0">
+            Mau langsung coba? Pilih data contoh
+          </h3>
+          <span class="text-[13px] text-zinc-400">
+            Klik untuk mengisi data &amp; pertanyaan otomatis
+          </span>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <button
             type="button"
-            data-sample="ecommerce"
-            class="hero-seq-card-1 sample-dataset-btn hover-lift surface-card rounded-xl p-4 text-left cursor-pointer"
+            data-sample="umkm"
+            class="hero-seq-card-1 sample-dataset-btn hover-lift surface-card rounded-xl p-4 text-left cursor-pointer flex flex-col justify-between gap-2"
           >
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-sm font-medium text-zinc-100">E-Commerce Sales Trends 2026</span>
-              <span class="text-[11px] font-mono text-indigo-300 bg-indigo-500/10 px-2 py-0.5 rounded-md tabular-nums">
-                24 rows
-              </span>
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-mono font-semibold text-indigo-300 bg-indigo-500/12 border border-indigo-400/25 px-2 py-0.5 rounded">
+                  UMKM &amp; Margin
+                </span>
+                <span class="text-[11px] font-mono text-zinc-400 tabular-nums">18 baris</span>
+              </div>
+              <p class="text-xs sm:text-[13px] font-semibold text-zinc-100 leading-snug">
+                Evaluasi Penjualan &amp; Margin UMKM
+              </p>
             </div>
-            <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">
-              Monthly revenue, ad spend, discounts, and return-rate anomalies across 4 regions.
+            <p class="text-xs text-zinc-400 leading-relaxed">
+              Omzet, diskon, biaya iklan, margin kotor &amp; retur di Shopee, Tokopedia, TikTok Shop &amp; Offline.
             </p>
           </button>
 
           <button
             type="button"
-            data-sample="marketplace"
-            class="hero-seq-card-2 sample-dataset-btn hover-lift surface-card rounded-xl p-4 text-left cursor-pointer"
+            data-sample="ulasan"
+            class="hero-seq-card-2 sample-dataset-btn hover-lift surface-card rounded-xl p-4 text-left cursor-pointer flex flex-col justify-between gap-2"
           >
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-sm font-medium text-zinc-100">Digital Marketplace Item Prices</span>
-              <span class="text-[11px] font-mono text-teal-300 bg-teal-500/10 px-2 py-0.5 rounded-md tabular-nums">
-                24 rows
-              </span>
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-mono font-semibold text-teal-300 bg-teal-500/12 border border-teal-400/25 px-2 py-0.5 rounded">
+                  Sentimen &amp; Produk
+                </span>
+                <span class="text-[11px] font-mono text-zinc-400 tabular-nums">18 baris</span>
+              </div>
+              <p class="text-xs sm:text-[13px] font-semibold text-zinc-100 leading-snug">
+                Analisis Review Pelanggan
+              </p>
             </div>
-            <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">
-              Supply counts, demand scores, 7-day price deltas, and 24h trading volume.
+            <p class="text-xs text-zinc-400 leading-relaxed">
+              Rating bintang, keluhan kemasan, durasi kirim &amp; tingkat repeat order per wilayah.
             </p>
           </button>
-        </div>
 
-        <div class="hero-seq-card-3 flex flex-wrap items-center justify-center gap-2 pt-2">
           <button
             type="button"
-            data-goal="Find top growth drivers and anomalies"
-            class="goal-chip px-3 py-1 rounded-full bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
+            data-sample="kampanye"
+            class="hero-seq-card-3 sample-dataset-btn hover-lift surface-card rounded-xl p-4 text-left cursor-pointer flex flex-col justify-between gap-2"
           >
-            Growth drivers &amp; anomalies
-          </button>
-          <button
-            type="button"
-            data-goal="Identify underpriced segments with high demand momentum"
-            class="goal-chip px-3 py-1 rounded-full bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
-          >
-            Underpriced high-demand segments
-          </button>
-          <button
-            type="button"
-            data-goal="Audit data quality, outliers, and concentration risk"
-            class="goal-chip px-3 py-1 rounded-full bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
-          >
-            Data quality &amp; risk audit
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-mono font-semibold text-amber-300 bg-amber-500/12 border border-amber-400/25 px-2 py-0.5 rounded">
+                  Marketing &amp; ROAS
+                </span>
+                <span class="text-[11px] font-mono text-zinc-400 tabular-nums">18 baris</span>
+              </div>
+              <p class="text-xs sm:text-[13px] font-semibold text-zinc-100 leading-snug">
+                Perbandingan Performa Kampanye
+              </p>
+            </div>
+            <p class="text-xs text-zinc-400 leading-relaxed">
+              Budget iklan, klik, konversi &amp; efisiensi ROAS di TikTok Ads, Meta, Search &amp; KOL.
+            </p>
           </button>
         </div>
       </div>
     </section>
 
-    <!-- Studio State 2: Active / Progressive Results Workspace -->
+    <!-- Lab State 2: Active / Progressive Results Workspace -->
     <main id="view-results" class="hidden max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
       <div
         id="active-context-bar"
         data-scroll-reveal
-        class="scroll-reveal surface-card rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+        class="scroll-reveal surface-card rounded-xl px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
       >
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0 flex-1 basis-full sm:basis-auto">
+        <div class="flex items-center gap-3 min-w-0 flex-1 basis-full sm:basis-auto">
           <button
             type="button"
             id="btn-studio-back"
             class="tactile-btn px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-zinc-200 whitespace-nowrap cursor-pointer shrink-0"
           >
-            &larr; Back
+            &larr; Kembali
           </button>
-          <span
-            id="active-dataset-label"
-            class="text-xs font-mono text-zinc-200 bg-white/[0.05] border border-white/[0.08] px-2.5 py-1 rounded-md tabular-nums truncate max-w-full"
-          ></span>
-          <p id="active-goal-label" class="text-xs sm:text-sm text-zinc-300 truncate min-w-0 max-w-full sm:max-w-xl"></p>
+          <div class="min-w-0 flex-1 space-y-0.5">
+            <div class="flex flex-wrap items-center gap-2 min-w-0">
+              <span class="text-[11px] font-mono uppercase tracking-wider text-zinc-400">TOPIK LAB</span>
+              <span
+                id="active-dataset-label"
+                class="text-[11px] font-mono text-indigo-200 bg-indigo-500/12 border border-indigo-400/25 px-2 py-0.5 rounded tabular-nums truncate max-w-full"
+              ></span>
+            </div>
+            <p id="active-goal-label" class="text-xs sm:text-sm font-medium text-zinc-100 truncate min-w-0 max-w-full"></p>
+          </div>
         </div>
 
         <div class="results-action-row flex flex-wrap items-center gap-2 min-w-0 max-w-full">
@@ -793,15 +885,14 @@
             class="tactile-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-zinc-200 cursor-pointer"
           >
             <i data-lucide="rotate-cw" class="w-3.5 h-3.5 text-zinc-400"></i>
-            <span>Re-run</span>
+            <span>Ulangi</span>
           </button>
           <button
             type="button"
             id="btn-new-analysis"
             class="btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
           >
-            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-            <span>New Analysis</span>
+            <span>+ Analisis Baru</span>
           </button>
         </div>
       </div>
@@ -814,12 +905,12 @@
       >
         <div class="px-4 py-3 border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-2.5 min-w-0">
           <div class="flex flex-wrap items-center gap-2 min-w-0">
-            <span class="text-xs font-medium text-zinc-300">Pipeline Status</span>
+            <span class="text-xs font-medium text-zinc-300">Status Pipeline Lab</span>
             <span
               id="pipeline-overall-badge"
               class="text-[11px] font-mono px-2 py-0.5 rounded-md bg-white/[0.05] text-zinc-300 border border-white/[0.08] tabular-nums"
             >
-              READY
+              SIAP
             </span>
           </div>
 
@@ -830,7 +921,7 @@
             class="tactile-btn inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.08] text-[11px] font-medium text-zinc-300 tabular-nums min-w-0 max-w-full cursor-pointer"
           >
             <i data-lucide="terminal" class="w-3 h-3 text-zinc-400"></i>
-            <span id="toggle-logs-label">View Agent Logs</span>
+            <span id="toggle-logs-label">Log Agen</span>
             <span id="total-log-count" class="text-zinc-500 font-mono">(0)</span>
           </button>
         </div>
@@ -843,11 +934,11 @@
             class="stepper-step rounded-lg px-3.5 py-2.5 flex-1 flex items-center justify-between gap-2"
           >
             <div class="min-w-0">
-              <span class="text-[10px] font-mono text-zinc-500 uppercase">Step 01</span>
-              <p class="text-xs font-medium text-zinc-100 truncate">Data Architect &amp; SQL</p>
+              <span class="text-[10px] font-mono text-zinc-500 uppercase">01 &middot; ARSITEK DATA</span>
+              <p class="text-xs font-medium text-zinc-100 truncate">Audit Skema &amp; SQL</p>
             </div>
             <span class="agent-status-badge inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-white/[0.04] text-zinc-400 shrink-0">
-              IDLE
+              SIAP
             </span>
             <div class="stepper-progress-bar"></div>
           </div>
@@ -863,11 +954,11 @@
             class="stepper-step rounded-lg px-3.5 py-2.5 flex-1 flex items-center justify-between gap-2"
           >
             <div class="min-w-0">
-              <span class="text-[10px] font-mono text-zinc-500 uppercase">Step 02</span>
-              <p class="text-xs font-medium text-zinc-100 truncate">Quant Strategist</p>
+              <span class="text-[10px] font-mono text-zinc-500 uppercase">02 &middot; STRATEGIS KUANTITATIF</span>
+              <p class="text-xs font-medium text-zinc-100 truncate">Ringkasan &amp; Temuan Kunci</p>
             </div>
             <span class="agent-status-badge inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-white/[0.04] text-zinc-400 shrink-0">
-              IDLE
+              SIAP
             </span>
             <div class="stepper-progress-bar"></div>
           </div>
@@ -883,11 +974,11 @@
             class="stepper-step rounded-lg px-3.5 py-2.5 flex-1 flex items-center justify-between gap-2"
           >
             <div class="min-w-0">
-              <span class="text-[10px] font-mono text-zinc-500 uppercase">Step 03</span>
-              <p class="text-xs font-medium text-zinc-100 truncate">Visualizer</p>
+              <span class="text-[10px] font-mono text-zinc-500 uppercase">03 &middot; VISUALISATOR</span>
+              <p class="text-xs font-medium text-zinc-100 truncate">Grafik &amp; Perbandingan</p>
             </div>
             <span class="agent-status-badge inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-white/[0.04] text-zinc-400 shrink-0">
-              IDLE
+              SIAP
             </span>
             <div class="stepper-progress-bar"></div>
           </div>
@@ -901,14 +992,14 @@
         </div>
       </section>
 
-      <!-- Graceful Inline Rate-Limit / Connection Error Banner (Studio) -->
+      <!-- Graceful Inline Rate-Limit / Connection Error Banner (Lab) -->
       <div
         id="studio-error-banner"
         class="hidden surface-card rounded-xl p-4 sm:p-5 border border-rose-500/35 bg-rose-500/10 flex flex-wrap items-center justify-between gap-3"
         role="alert"
       >
         <div class="space-y-1 max-w-2xl">
-          <p class="text-sm font-semibold text-zinc-100">Connection Notice</p>
+          <p class="text-sm font-semibold text-zinc-100">Koneksi Analisis Terkendala</p>
           <p id="studio-error-message" class="text-xs sm:text-sm text-zinc-200 leading-relaxed"></p>
         </div>
         <button
@@ -916,7 +1007,7 @@
           id="btn-studio-error-settings"
           class="btn-primary px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer shrink-0"
         >
-          Open Settings
+          Buka Settings &rarr;
         </button>
       </div>
 
@@ -924,17 +1015,17 @@
         id="analysis-loading-state"
         class="surface-card rounded-xl p-8 text-center space-y-2"
       >
-        <p class="text-sm font-medium text-zinc-200">Unpacking your dataset...</p>
+        <p class="text-sm font-medium text-zinc-200">Sedang membedah datamu...</p>
         <p id="loading-stage-hint" class="text-xs text-zinc-400">
-          Agent 01 is auditing schema health and generating SQL queries.
+          Agen 01 sedang mengaudit kesehatan data dan menyusun kueri SQL.
         </p>
       </div>
 
       <section id="section-verdict" class="hidden space-y-4">
         <div data-scroll-reveal class="scroll-reveal surface-card rounded-xl p-5 sm:p-6 space-y-3">
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-              TL;DR Verdict
+              Ringkasan Eksekutif
             </h2>
             <span
               id="verdict-mode-badge"
@@ -950,7 +1041,7 @@
       <section id="section-charts" class="hidden space-y-3">
         <div class="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
           <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-            Visual Story
+            Visualisasi Data
           </h2>
           <p id="chart-recommendation-note" class="text-xs text-zinc-500"></p>
         </div>
@@ -980,7 +1071,7 @@
 
       <section id="section-insights" class="hidden space-y-3">
         <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400 px-0.5">
-          Key Takeaways
+          Temuan Kunci &amp; Rekomendasi
         </h2>
         <div id="insights-list" class="grid grid-cols-1 md:grid-cols-3 gap-3.5"></div>
       </section>
@@ -994,18 +1085,18 @@
         >
           <div class="flex flex-wrap items-center gap-2.5 min-w-0">
             <span class="text-xs sm:text-sm font-semibold text-zinc-200">
-              Deep Dive &amp; Technical Workbench
+              Detail Teknis &amp; Workbench Data
             </span>
             <span
               id="workbench-meta-pill"
               class="text-[11px] font-mono text-zinc-400 bg-white/[0.04] border border-white/[0.06] px-2 py-0.5 rounded-md tabular-nums"
             >
-              SQL &middot; Audit &middot; Agent JSON &middot; Raw Data
+              SQL &middot; Audit Skema &middot; JSON Agen &middot; Pratinjau Data
             </span>
           </div>
 
           <span class="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 shrink-0">
-            <span id="workbench-toggle-label">Expand</span>
+            <span id="workbench-toggle-label">Buka Detail</span>
             <i data-lucide="chevron-down" id="workbench-chevron" class="w-4 h-4 transition-transform"></i>
           </span>
         </button>
@@ -1019,7 +1110,7 @@
               data-wb-tab="sql"
               class="workbench-tab py-3 text-xs font-medium whitespace-nowrap border-b-2 border-indigo-500 text-zinc-100 transition-colors"
             >
-              SQL &amp; Audit
+              SQL &amp; Audit Data
             </button>
             <button
               type="button"
@@ -1028,7 +1119,7 @@
               data-wb-tab="json"
               class="workbench-tab py-3 text-xs font-medium whitespace-nowrap border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 transition-colors"
             >
-              Agent JSON
+              JSON Agen
             </button>
             <button
               type="button"
@@ -1037,7 +1128,7 @@
               data-wb-tab="data"
               class="workbench-tab py-3 text-xs font-medium whitespace-nowrap border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 transition-colors"
             >
-              Raw Data
+              Pratinjau Data
             </button>
           </div>
 
@@ -1046,7 +1137,7 @@
               <div class="flex flex-wrap items-end justify-between gap-4">
                 <div>
                   <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                    Data Health Score
+                    Skor Kesehatan Data
                   </p>
                   <div class="flex items-baseline gap-1.5 mt-1">
                     <span id="health-score-value" class="text-2xl font-semibold text-zinc-100 tabular-nums">&mdash;</span>
@@ -1054,7 +1145,7 @@
                   </div>
                 </div>
                 <span id="audit-summary-pill" class="text-xs font-mono text-zinc-400 tabular-nums">
-                  Awaiting audit
+                  Menunggu audit
                 </span>
               </div>
 
@@ -1072,36 +1163,36 @@
             <div class="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-white/[0.07]">
               <div class="flex flex-col">
                 <div class="px-4 py-2.5 bg-white/[0.02] border-b border-white/[0.07] flex items-center justify-between gap-2">
-                  <span class="text-xs font-mono text-zinc-300">01 / Data Cleaning SQL</span>
+                  <span class="text-xs font-mono text-zinc-300">01 / SQL Pembersihan Data</span>
                   <button
                     type="button"
                     id="btn-copy-cleaning-sql"
-                    class="px-2.5 py-1 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] font-medium text-zinc-200 transition-colors"
+                    class="tactile-btn px-2.5 py-1 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] font-medium text-zinc-200 cursor-pointer"
                   >
-                    Copy SQL
+                    Salin SQL
                   </button>
                 </div>
                 <pre
                   id="cleaning-sql-output"
                   class="p-4 flex-1 overflow-x-auto bg-[#0e0f13] font-mono text-xs leading-relaxed text-zinc-300"
-                >-- Pending Agent 01</pre>
+                >-- Menunggu Agen 01</pre>
               </div>
 
               <div class="flex flex-col">
                 <div class="px-4 py-2.5 bg-white/[0.02] border-b border-white/[0.07] flex items-center justify-between gap-2">
-                  <span class="text-xs font-mono text-zinc-300">02 / Analytical Aggregation SQL</span>
+                  <span class="text-xs font-mono text-zinc-300">02 / SQL Agregasi Analitik</span>
                   <button
                     type="button"
                     id="btn-copy-analysis-sql"
-                    class="px-2.5 py-1 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] font-medium text-zinc-200 transition-colors"
+                    class="tactile-btn px-2.5 py-1 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] font-medium text-zinc-200 cursor-pointer"
                   >
-                    Copy SQL
+                    Salin SQL
                   </button>
                 </div>
                 <pre
                   id="analysis-sql-output"
                   class="p-4 flex-1 overflow-x-auto bg-[#0e0f13] font-mono text-xs leading-relaxed text-zinc-300"
-                >-- Pending Agent 01</pre>
+                >-- Menunggu Agen 01</pre>
               </div>
             </div>
 
@@ -1109,11 +1200,11 @@
               <table class="w-full text-left border-collapse text-xs">
                 <thead class="bg-white/[0.02] border-b border-white/[0.07] text-[11px] font-mono text-zinc-400">
                   <tr>
-                    <th class="px-4 py-2.5">Column</th>
-                    <th class="px-4 py-2.5">Type</th>
-                    <th class="px-4 py-2.5">Completeness</th>
-                    <th class="px-4 py-2.5">Unique</th>
-                    <th class="px-4 py-2.5">Range / Sample</th>
+                    <th class="px-4 py-2.5">Kolom</th>
+                    <th class="px-4 py-2.5">Tipe</th>
+                    <th class="px-4 py-2.5">Kelengkapan</th>
+                    <th class="px-4 py-2.5">Nilai Unik</th>
+                    <th class="px-4 py-2.5">Rentang / Contoh</th>
                   </tr>
                 </thead>
                 <tbody id="data-audit-body" class="divide-y divide-white/[0.06] text-zinc-300"></tbody>
@@ -1125,33 +1216,33 @@
             <div class="p-4 sm:p-5 space-y-4">
               <div class="rounded-lg border border-white/[0.08] bg-[#0e0f13] overflow-hidden">
                 <div class="px-3.5 py-2 border-b border-white/[0.07] flex items-center justify-between text-xs font-mono text-zinc-400">
-                  <span>Agent 01 &rarr; Agent 02 (Architect Handoff)</span>
-                  <button type="button" data-agent="agent-1" class="copy-json-btn text-zinc-300 hover:text-white">Copy JSON</button>
+                  <span>Agen 01 &rarr; Agen 02 (Arsitek Data)</span>
+                  <button type="button" data-agent="agent-1" class="copy-json-btn text-zinc-300 hover:text-white cursor-pointer">Salin JSON</button>
                 </div>
-                <pre id="json-view-agent-1" class="p-3.5 max-h-52 overflow-auto font-mono text-[11px] leading-relaxed text-zinc-300 tabular-nums">// Pending execution</pre>
+                <pre id="json-view-agent-1" class="p-3.5 max-h-52 overflow-auto font-mono text-[11px] leading-relaxed text-zinc-300 tabular-nums">// Menunggu eksekusi</pre>
               </div>
 
               <div class="rounded-lg border border-white/[0.08] bg-[#0e0f13] overflow-hidden">
                 <div class="px-3.5 py-2 border-b border-white/[0.07] flex items-center justify-between text-xs font-mono text-zinc-400">
-                  <span>Agent 02 &rarr; Agent 03 (Strategist Handoff)</span>
-                  <button type="button" data-agent="agent-2" class="copy-json-btn text-zinc-300 hover:text-white">Copy JSON</button>
+                  <span>Agen 02 &rarr; Agen 03 (Strategis Kuantitatif)</span>
+                  <button type="button" data-agent="agent-2" class="copy-json-btn text-zinc-300 hover:text-white cursor-pointer">Salin JSON</button>
                 </div>
-                <pre id="json-view-agent-2" class="p-3.5 max-h-52 overflow-auto font-mono text-[11px] leading-relaxed text-zinc-300 tabular-nums">// Pending execution</pre>
+                <pre id="json-view-agent-2" class="p-3.5 max-h-52 overflow-auto font-mono text-[11px] leading-relaxed text-zinc-300 tabular-nums">// Menunggu eksekusi</pre>
               </div>
 
               <div class="rounded-lg border border-white/[0.08] bg-[#0e0f13] overflow-hidden">
                 <div class="px-3.5 py-2 border-b border-white/[0.07] flex items-center justify-between text-xs font-mono text-zinc-400">
-                  <span>Agent 03 &rarr; Chart.js Payloads</span>
-                  <button type="button" data-agent="agent-3" class="copy-json-btn text-zinc-300 hover:text-white">Copy JSON</button>
+                  <span>Agen 03 &rarr; Payload Chart.js</span>
+                  <button type="button" data-agent="agent-3" class="copy-json-btn text-zinc-300 hover:text-white cursor-pointer">Salin JSON</button>
                 </div>
-                <pre id="json-view-agent-3" class="p-3.5 max-h-52 overflow-auto font-mono text-[11px] leading-relaxed text-zinc-300 tabular-nums">// Pending execution</pre>
+                <pre id="json-view-agent-3" class="p-3.5 max-h-52 overflow-auto font-mono text-[11px] leading-relaxed text-zinc-300 tabular-nums">// Menunggu eksekusi</pre>
               </div>
             </div>
           </div>
 
           <div id="wb-panel-data" class="wb-panel hidden">
             <div class="px-4 py-2.5 bg-white/[0.02] border-b border-white/[0.07] flex items-center justify-between">
-              <span class="text-xs font-medium text-zinc-300">Sample Rows (First 10)</span>
+              <span class="text-xs font-medium text-zinc-300">Contoh Baris Data (10 Pertama)</span>
               <span id="preview-meta-badge" class="text-xs font-mono text-zinc-400 tabular-nums"></span>
             </div>
             <div class="overflow-x-auto max-h-80">

@@ -710,10 +710,11 @@ export async function runDataArchitectAgent(preprocessed, goal, config, callback
   );
 
   const digest = buildPromptDigest(preprocessed);
-  const prompt = `You are Agent 1: Data Architect & SQL Cleaner.
-Analyze the dataset summary and sample rows against the business goal.
+  const prompt = `You are Agent 1: Data Architect & SQL Cleaner for Hnfz Analyst (Lab Mode).
+Analyze the dataset summary and sample rows against the analysis goal.
+LANGUAGE RULE: Write all natural-language fields ("auditNotes" and "handoffSummary") in clear, natural, professional Bahasa Indonesia by default (unless the user's goal is explicitly written in another language, in which case match that language). Keep SQL syntax standard and valid.
 
-BUSINESS GOAL: "${goal}"
+ANALYSIS GOAL: "${goal}"
 DATASET SUMMARY: ${JSON.stringify(digest, null, 2)}
 SAMPLE ROWS (first ${preprocessed.sampleRows.length}): ${JSON.stringify(preprocessed.sampleRows, null, 2)}
 
@@ -767,10 +768,11 @@ export async function runQuantStrategistAgent(
   onLog?.(AGENT_IDS.STRATEGIST, 'thought', `Requesting quantitative insights from ${modelName}...`);
 
   const digest = buildPromptDigest(preprocessed);
-  const prompt = `You are Agent 2: Quantitative Strategist.
+  const prompt = `You are Agent 2: Quantitative Strategist for Hnfz Analyst (Lab Mode).
 Analyze dataset stats and Agent 1's handoff summary.
+LANGUAGE RULE: Write "executiveSummary", "keyMetrics[].label", "insights[].title", "insights[].detail", and "chartRecommendation" in clear, natural, professional Bahasa Indonesia by default (unless the user's goal is explicitly written in another language, in which case match that language).
 
-BUSINESS GOAL: "${goal}"
+ANALYSIS GOAL: "${goal}"
 AGENT 1 HANDOFF: "${architectOutput.handoffSummary}"
 AGENT 1 AUDIT NOTES: ${JSON.stringify(architectOutput.auditNotes)}
 DATASET STATS: ${JSON.stringify(digest, null, 2)}
@@ -818,9 +820,10 @@ export async function runVisualizerAgent(preprocessed, strategistOutput, config,
   onLog?.(AGENT_IDS.VISUALIZER, 'thought', `Requesting Chart.js payloads from ${modelName}...`);
 
   const digest = buildPromptDigest(preprocessed);
-  const prompt = `You are Agent 3: UI/UX Data Visualizer.
+  const prompt = `You are Agent 3: UI/UX Data Visualizer for Hnfz Analyst (Lab Mode).
 Produce 2 distinct Chart.js payloads using real numbers from the dataset stats.
 Whenever 2+ metrics or cohorts are compared over time or categories, include 2+ series inside "datasets".
+LANGUAGE RULE: Write chart "title" and dataset "label" values in clear Bahasa Indonesia by default (matching the language of INSIGHTS / CHART RECOMMENDATION).
 
 CHART RECOMMENDATION: "${strategistOutput.chartRecommendation}"
 INSIGHTS: ${JSON.stringify(strategistOutput.insights)}
