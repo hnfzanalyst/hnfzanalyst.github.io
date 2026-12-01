@@ -1,4 +1,4 @@
-import { RADAR_TOPIC_CATEGORIES, SAMPLE_DATASETS } from './sample-data.js?v=2.3';
+import { RADAR_TOPIC_CATEGORIES, SAMPLE_DATASETS } from './sample-data.js?v=2.3.1';
 import {
   DEFAULT_PROXY_URL,
   DEFAULT_MODEL,
@@ -11,7 +11,7 @@ import {
   sanitizeExternalUrl,
   runMultiAgentPipeline,
   runPulsePipeline,
-} from './agents.js?v=2.3';
+} from './agents.js?v=2.3.1';
 
 const STORAGE_KEYS = {
   API_KEY: 'adma_gemini_api_key',
@@ -4242,6 +4242,9 @@ function renderShareableCardCanvas() {
   return canvas;
 }
 
+const AUTO_SHARE_CAPTION =
+  'Baru Selesai Analisis Bersama Hnfz Analyst! Gokil banget data nya!';
+
 let showcaseSavedResetTimer = null;
 
 function resetShowcasePngButtons() {
@@ -4253,33 +4256,73 @@ function resetShowcasePngButtons() {
     dom.btnRadarShowcasePng.classList.remove('is-saved');
   }
   if (dom.radarShowcasePngLabel) {
-    dom.radarShowcasePngLabel.textContent = 'Simpan Kartu (PNG) ✨';
+    dom.radarShowcasePngLabel.textContent = 'Share Yuk!';
   }
   if (dom.btnLabShowcasePng) {
     dom.btnLabShowcasePng.classList.remove('is-saved');
   }
   if (dom.labShowcasePngLabel) {
-    dom.labShowcasePngLabel.textContent = 'Simpan Kartu (PNG) ✨';
+    dom.labShowcasePngLabel.textContent = 'Share Yuk!';
   }
 }
 
-function flashShowcasePngSavedState(isPulse) {
+function flashShowcasePngSavedState(isPulse, statusLabel = '✓ Berhasil Di-share!') {
   resetShowcasePngButtons();
   const btnEl = isPulse ? dom.btnRadarShowcasePng : dom.btnLabShowcasePng;
   const labelEl = isPulse ? dom.radarShowcasePngLabel : dom.labShowcasePngLabel;
   if (btnEl) btnEl.classList.add('is-saved');
-  if (labelEl) labelEl.textContent = '✓ Kartu Tersimpan!';
+  if (labelEl) labelEl.textContent = statusLabel;
   showcaseSavedResetTimer = window.setTimeout(() => {
     showcaseSavedResetTimer = null;
     resetShowcasePngButtons();
-  }, 2000);
+  }, 2200);
 }
 
-function handleExportCardPng() {
+function canvasToPngBlob(canvas) {
+  return new Promise((resolve) => {
+    if (typeof canvas.toBlob === 'function') {
+      canvas.toBlob((blob) => resolve(blob || null), 'image/png');
+      return;
+    }
+    try {
+      const dataUrl = canvas.toDataURL('image/png');
+      const parts = dataUrl.split(',');
+      const bin = atob(parts[1] || '');
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      resolve(new Blob([bytes], { type: 'image/png' }));
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function copyShareCaptionSilently(caption) {
+  try {
+    await navigator.clipboard.writeText(caption);
+    return true;
+  } catch {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = caption;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+async function handleExportCardPng() {
   const isPulse = state.appMode === 'pulse';
   const report = isPulse ? state.pulse.lastReport : state.studio.lastReport;
   if (!report) {
-    showToast('Jalankan analisis terlebih dahulu sebelum menyimpan kartu PNG.');
+    showToast('Jalankan analisis terlebih dahulu sebelum share kartu.');
     return;
   }
 
@@ -4287,7 +4330,7 @@ function handleExportCardPng() {
     const canvas = renderShareableCardCanvas();
     if (!canvas) {
       resetShowcasePngButtons();
-      showToast('Gagal menyiapkan kartu PNG.');
+      showToast('Gagal menyiapkan kartu ringkasan.');
       return;
     }
 
@@ -4300,38 +4343,54 @@ function handleExportCardPng() {
       .toLowerCase();
     const filename = `${isPulse ? 'hnfz-radar-card' : 'hnfz-lab-card'}-${slug || 'summary'}.png`;
 
-    const triggerDownload = (href, revoke = false) => {
-      try {
-        const a = document.createElement('a');
-        a.href = href;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        if (revoke) setTimeout(() => URL.revokeObjectURL(href), 500);
-        flashShowcasePngSavedState(isPulse);
-        showToast(`Kartu PNG disimpan (${filename})`);
-      } catch {
-        resetShowcasePngButtons();
-        showToast('Gagal menyimpan kartu PNG.');
-      }
-    };
+    const blob = await canvasToPngBlob(canvas);
 
-    if (typeof canvas.toBlob === 'function') {
-      canvas.toBlob((blob) => {
-        if (blob) {
-          triggerDownload(URL.createObjectURL(blob), true);
-        } else {
-          triggerDownload(canvas.toDataURL('image/png'), false);
+    // 1. Native Web Share API with PNG image + auto-generated caption (e.g., WhatsApp on mobile)
+    if (blob && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        const pngFile = new File([blob], filename, { type: 'image/png' });
+        const canShareFiles =
+          typeof navigator.canShare === 'function' && navigator.canShare({ files: [pngFile] });
+
+        if (canShareFiles) {
+          await navigator.share({
+            title: 'Hnfz Analyst',
+            text: AUTO_SHARE_CAPTION,
+            files: [pngFile],
+          });
+          flashShowcasePngSavedState(isPulse, '✓ Berhasil Di-share!');
+          showToast('Kartu & pesan berhasil dibagikan!');
+          return;
         }
-      }, 'image/png');
-    } else {
-      triggerDownload(canvas.toDataURL('image/png'), false);
+      } catch (shareErr) {
+        if (shareErr?.name === 'AbortError') {
+          return;
+        }
+        // Fall through cleanly to desktop download + auto-copy caption
+      }
     }
+
+    // 2. Smart Desktop Fallback: download PNG + auto-copy caption so user can paste straight into WA
+    const href = blob ? URL.createObjectURL(blob) : canvas.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    if (blob) setTimeout(() => URL.revokeObjectURL(href), 500);
+
+    const copied = await copyShareCaptionSilently(AUTO_SHARE_CAPTION);
+    flashShowcasePngSavedState(isPulse, '✓ Siap Di-share!');
+    showToast(
+      copied
+        ? 'Kartu diunduh & pesan WA tersalin — tinggal kirim & tempel!'
+        : `Kartu disimpan (${filename})`
+    );
   } catch (err) {
-    console.error('PNG card export error:', err);
+    console.error('Share card error:', err);
     resetShowcasePngButtons();
-    showToast('Gagal membuat kartu PNG.');
+    showToast('Gagal menyiapkan kartu untuk dibagikan.');
   }
 }
 
