@@ -537,50 +537,406 @@ async function callGeminiHybrid({ apiKey, modelName, agentLabel, prompt, signal 
    MODE 2: STUDIO (CSV + SQL + TECHNICAL WORKBENCH)
    ========================================================= */
 
+const ANTI_JARGON_PROMPT_RULES = `ANTI-JARGON COPYWRITING RULE (BAHASA MANUSIA — WAJIB):
+- DILARANG menulis singkatan/istilah korporat mentah di judul, label KPI, nilai angka, grafik, tabel, maupun kartu skor: YoY, MoM, QoQ, CAGR, Price Floor, Matcha Share, Market Share, AOV, CAC, LTV, Churn Rate, Retention Rate, TAM/SAM/SOM, GMV, ROAS (kecuali dijelaskan singkat dalam tanda kurung biasa).
+- WAJIB ganti dengan Bahasa Indonesia sehari-hari yang langsung dipahami siapa saja:
+  * "+15% YoY" -> "+15% / tahun" atau "Naik 15% vs thn lalu"
+  * "+8% MoM" -> "+8% / bulan"
+  * "Price Floor" -> "Harga Termurah"
+  * "Matcha Share" / "Market Share" -> "Porsi Pasar Matcha" / "Porsi Pasar"
+  * "AOV" -> "Rata-rata Belanja"
+  * "ROAS" -> "Hasil Omzet per Rp1 Iklan"
+  * "CAC" -> "Biaya Cari Pelanggan"
+  * "Retention Rate" / "Churn Rate" -> "Pelanggan Beli Ulang" / "Pelanggan Berhenti"`;
+
+function sanitizeJargon(value) {
+  const str = String(value ?? '');
+  if (!str) return '';
+  return str
+    .replace(/([+-]?\d+(?:[.,]\d+)?%)\s*\bYoY\b/gi, '$1 / tahun')
+    .replace(/\bYoY\b/gi, 'per tahun')
+    .replace(/([+-]?\d+(?:[.,]\d+)?%)\s*\bMoM\b/gi, '$1 / bulan')
+    .replace(/\bMoM\b/gi, 'per bulan')
+    .replace(/([+-]?\d+(?:[.,]\d+)?%)\s*\bQoQ\b/gi, '$1 / kuartal')
+    .replace(/\bQoQ\b/gi, 'per kuartal')
+    .replace(/\bCAGR\b/gi, 'pertumbuhan tahunan')
+    .replace(/\bPrice\s+Floor\b/gi, 'Harga Termurah')
+    .replace(/\bMatcha\s+Share\b/gi, 'Porsi Pasar Matcha')
+    .replace(/\bMarket\s+Share\b/gi, 'Porsi Pasar')
+    .replace(/\bTAM\s*\/\s*SAM\s*\/\s*SOM\b/gi, 'Ukuran & Potensi Pasar')
+    .replace(/\bChurn\s+Rate\b/gi, 'Tingkat Pelanggan Berhenti')
+    .replace(/\bRetention\s+Rate\b/gi, 'Tingkat Beli Ulang')
+    .replace(/\bAOV\b/g, 'Rata-rata Belanja')
+    .replace(/\bCAC\b/g, 'Biaya Cari Pelanggan')
+    .replace(/\bLTV\b/g, 'Nilai Belanja Pelanggan')
+    .replace(/\bGMV\b/g, 'Total Nilai Transaksi')
+    .replace(/\bROAS\b/g, 'Hasil Omzet per Iklan')
+    .trim();
+}
+
+function stripUrls(text) {
+  return String(text ?? '')
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\bwww\.\S+/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function normalizeSourceId(rawId) {
+  if (rawId === null || rawId === undefined) return '';
+  const cleaned = String(rawId)
+    .trim()
+    .replace(/^[\[#(\s]+|[\])\s]+$/g, '')
+    .trim();
+  if (!cleaned) return '';
+  const match = cleaned.match(/^(?:s(?:ource)?[-_\s]*)?(\d{1,2})$/i);
+  if (match) {
+    return `S${Number(match[1])}`;
+  }
+  return '';
+}
+
+export function sanitizeExternalUrl(rawUrl) {
+  const str = String(rawUrl || '').trim();
+  if (!/^https?:\/\/[^\s"'<>]+$/i.test(str)) return '';
+  try {
+    const parsed = new URL(str);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.href;
+  } catch {
+    return '';
+  }
+}
+
+function extractDomainFromUrl(url, rawDomain = '') {
+  const cleanRaw = String(rawDomain || '')
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/^www\./i, '')
+    .split('/')[0]
+    .trim();
+  if (cleanRaw && cleanRaw.includes('.')) return cleanRaw.toLowerCase();
+  try {
+    return new URL(url).hostname.replace(/^www\./i, '').toLowerCase();
+  } catch {
+    return 'web';
+  }
+}
+
+export function buildRadarSearchQuery(question) {
+  const coreTopic = String(question || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!coreTopic) return '';
+
+  const parts = [coreTopic];
+  const currentYear = new Date().getFullYear();
+
+  if (!/\b20\d{2}\b/.test(coreTopic)) {
+    parts.push(String(currentYear));
+  }
+
+  const hasMarketOrCountry =
+    /\b(indonesia|indo|nusantara|lokal|jakarta|bandung|surabaya|bali|medan|jogja|yogyakarta|jepang|japan|korea|usa|amerika|us|uk|inggris|china|tiongkok|singapura|singapore|malaysia|thailand|vietnam|australia|eropa|europe|global|dunia|worldwide)\b/i.test(
+      coreTopic
+    );
+
+  if (!hasMarketOrCountry) {
+    parts.push('Indonesia');
+  }
+
+  return parts.join(' ');
+}
+
+function formatTodayIndonesian() {
+  try {
+    return new Date().toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+async function fetchLiveWebSearch(
+  question,
+  { proxyUrl = DEFAULT_PROXY_URL, signal, maxResults = 6, isDemoMode = false } = {}
+) {
+  const query = buildRadarSearchQuery(question);
+  if (!query || isDemoMode || !proxyUrl || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    return { ok: false, query, fetchedAt: null, results: [] };
+  }
+
+  throwIfAborted(signal);
+
+  const timeoutController = new AbortController();
+  const onParentAbort = () => timeoutController.abort();
+  if (signal) {
+    signal.addEventListener('abort', onParentAbort, { once: true });
+  }
+  const timeoutId = setTimeout(() => timeoutController.abort(), 11000);
+
+  try {
+    const response = await fetch(proxyUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'search',
+        query,
+        maxResults,
+        topic: 'general',
+      }),
+      signal: timeoutController.signal,
+    });
+
+    if (signal?.aborted) {
+      throw new DOMException('Analysis aborted', 'AbortError');
+    }
+
+    if (!response.ok) {
+      return { ok: false, query, fetchedAt: null, results: [] };
+    }
+
+    const data = await response.json();
+    if (signal?.aborted) {
+      throw new DOMException('Analysis aborted', 'AbortError');
+    }
+
+    const rawResults = Array.isArray(data?.results) ? data.results : [];
+    const normalizedResults = [];
+
+    rawResults.forEach((item, idx) => {
+      if (normalizedResults.length >= maxResults) return;
+      const safeUrl = sanitizeExternalUrl(item?.url);
+      if (!safeUrl) return;
+
+      const canonicalId = normalizeSourceId(item?.id) || `S${normalizedResults.length + 1}`;
+      const domain = extractDomainFromUrl(safeUrl, item?.domain);
+      const title = String(item?.title || domain).replace(/\s+/g, ' ').trim();
+      const snippet = String(item?.snippet || item?.content || '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 320);
+      const publishedDate = String(item?.published_date || item?.publishedDate || '').trim();
+      const safeFavicon = sanitizeExternalUrl(item?.favicon);
+
+      normalizedResults.push({
+        id: canonicalId,
+        title: title || domain,
+        url: safeUrl,
+        domain,
+        snippet,
+        published_date: publishedDate,
+        favicon: safeFavicon,
+        score: Number.isFinite(Number(item?.score)) ? Number(item.score) : idx === 0 ? 1 : 0.8,
+      });
+    });
+
+    return {
+      ok: Boolean(data?.ok !== false && normalizedResults.length > 0),
+      provider: String(data?.provider || 'tavily'),
+      query: String(data?.query || query),
+      fetchedAt: String(data?.fetchedAt || new Date().toISOString()),
+      results: normalizedResults,
+    };
+  } catch (err) {
+    if (signal?.aborted) {
+      throw new DOMException('Analysis aborted', 'AbortError');
+    }
+    return { ok: false, query, fetchedAt: null, results: [] };
+  } finally {
+    clearTimeout(timeoutId);
+    if (signal) {
+      signal.removeEventListener('abort', onParentAbort);
+    }
+  }
+}
+
+function buildLiveWebPromptBlock(todayFormatted, webSources = []) {
+  const dateHeader = `KONTEKS WAKTU NYATA: Tanggal hari ini adalah ${todayFormatted}.`;
+  if (!Array.isArray(webSources) || webSources.length === 0) {
+    return `${dateHeader}\nGunakan patokan harga & struktur industri terbaru yang paling relevan dengan tahun berjalan.`;
+  }
+
+  const evidenceLines = webSources
+    .map((src) => {
+      const dateTag = src.published_date ? ` | ${src.published_date}` : '';
+      return `[${src.id}] ${src.domain} | ${src.title}${dateTag} | ${src.snippet || 'Konteks pasar terkait.'}`;
+    })
+    .join('\n');
+
+  const validIds = webSources.map((s) => `"${s.id}"`).join(', ');
+
+  return `${dateHeader}
+BUKTI WEB REAL-TIME TERVERIFIKASI (TAVILY LIVE SEARCH):
+${evidenceLines}
+
+ATURAN GROUNDING WEB REAL-TIME (WAJIB DIPATUHI):
+1. Utamakan fakta, angka, harga, nama pemain, dan tren terbaru dari bukti web real-time [${webSources[0].id}]..[${webSources[webSources.length - 1].id}] di atas dibanding memori lama agar analisis benar-benar mutakhir.
+2. Jika menyertakan array "sources", rujuk HANYA "source_id" yang valid (${validIds}) sesuai situs yang mendukung angka/temuan tersebut, dan isi "basis_type" dengan "Web Live".
+3. DILARANG KERAS mengarang, menebak, atau mengubah URL di bagian mana pun.`;
+}
+
+function normalizeBreakdownStatus(rawStatus, idx = 0, total = 1) {
+  const s = String(rawStatus || '').trim();
+  const lower = s.toLowerCase();
+  if (/paling\s*cuan/i.test(s)) return '↑ Paling Cuan';
+  if (/terbaik|unggul|juara|tertinggi|top/i.test(lower)) return '↑ Terbaik';
+  if (/perlu\s*dicek|waspada|anomali|rendah|turun|bocor|risiko|cek/i.test(lower)) return '! Perlu Dicek';
+  if (/stabil|aman|normal|moderat|sehat/i.test(lower)) return '→ Stabil';
+  if (s.startsWith('↑') || s.startsWith('→') || s.startsWith('!')) return sanitizeJargon(s);
+  if (idx === 0) return '↑ Terbaik';
+  if (idx === total - 1 && total >= 3) return '! Perlu Dicek';
+  return '→ Stabil';
+}
+
+function defaultPriorityTag(idx) {
+  if (idx === 0) return 'PRIORITAS 1 · Minggu Ini';
+  if (idx === 1) return 'PRIORITAS 2';
+  return 'PRIORITAS 3';
+}
+
 function normalizeArchitectOutput(raw) {
   const score = Number(raw?.healthScore);
   return {
     healthScore: Number.isFinite(score) ? Math.max(0, Math.min(100, Math.round(score))) : 92,
     auditNotes: Array.isArray(raw?.auditNotes)
-      ? raw.auditNotes.map((n) => String(n)).filter(Boolean)
-      : ['Schema profiled.'],
-    cleaningSQL: String(raw?.cleaningSQL || '-- No cleaning SQL returned').trim(),
-    analysisSQL: String(raw?.analysisSQL || '-- No analysis SQL returned').trim(),
-    handoffSummary: String(
-      raw?.handoffSummary || 'Schema audited and SQL queries prepared for quantitative analysis.'
-    ).trim(),
+      ? raw.auditNotes.map((n) => sanitizeJargon(n)).filter(Boolean)
+      : ['Skema kolom dan baris berhasil dipetakan.'],
+    cleaningSQL: String(raw?.cleaningSQL || '-- Tidak ada SQL pembersihan').trim(),
+    analysisSQL: String(raw?.analysisSQL || '-- Tidak ada SQL agregasi').trim(),
+    handoffSummary: sanitizeJargon(
+      raw?.handoffSummary || 'Skema data telah diaudit dan siap dianalisis lebih lanjut.'
+    ),
   };
 }
 
-function normalizeStrategistOutput(raw) {
+function normalizeStrategistOutput(raw, preprocessed = null) {
   const validTrends = new Set(['up', 'down', 'neutral']);
   const keyMetrics = Array.isArray(raw?.keyMetrics)
     ? raw.keyMetrics.slice(0, 4).map((m) => {
         const rawTrend = String(m?.trend || 'neutral').toLowerCase();
         return {
-          label: String(m?.label || 'Metric'),
-          value: String(m?.value ?? '—'),
+          label: sanitizeJargon(m?.label || 'Metrik Utama'),
+          value: sanitizeJargon(m?.value ?? '—'),
           trend: validTrends.has(rawTrend) ? rawTrend : 'neutral',
+          artinya: sanitizeJargon(m?.artinya || ''),
         };
       })
     : [];
 
+  const rawBreakdown = Array.isArray(raw?.breakdown_table)
+    ? raw.breakdown_table
+    : Array.isArray(raw?.breakdownTable)
+      ? raw.breakdownTable
+      : [];
+
+  let breakdown_table = rawBreakdown
+    .slice(0, 6)
+    .map((row, idx, arr) => ({
+      item: sanitizeJargon(row?.item || row?.segment || row?.name || `Segmen ${idx + 1}`),
+      metric_value: sanitizeJargon(row?.metric_value || row?.value || '—'),
+      status: normalizeBreakdownStatus(row?.status, idx, arr.length),
+      note: sanitizeJargon(row?.note || row?.catatan || row?.detail || ''),
+    }))
+    .filter((r) => r.item && r.metric_value);
+
+  if (breakdown_table.length === 0 && preprocessed?.dimensionRollup?.length >= 2) {
+    const rollupSlice = preprocessed.dimensionRollup.slice(0, 5);
+    const metricCol = preprocessed.primaryMetric || 'Nilai';
+    breakdown_table = rollupSlice.map((entry, idx) => ({
+      item: sanitizeJargon(entry.label),
+      metric_value: `${Number(entry.value).toLocaleString('id-ID')}`,
+      status:
+        idx === 0
+          ? '↑ Terbaik'
+          : idx === rollupSlice.length - 1 && rollupSlice.length >= 3
+            ? '! Perlu Dicek'
+            : '→ Stabil',
+      note:
+        idx === 0
+          ? `Kontribusi tertinggi pada ${metricCol.replace(/_/g, ' ')} (${entry.count} entri).`
+          : idx === rollupSlice.length - 1 && rollupSlice.length >= 3
+            ? `Kontribusi terendah (${entry.count} entri), perlu evaluasi penyebabnya.`
+            : `Kontribusi menengah dari ${entry.count} baris data.`,
+    }));
+  }
+
   const insights = Array.isArray(raw?.insights)
     ? raw.insights.slice(0, 4).map((ins) => ({
-        title: String(ins?.title || 'Insight'),
-        detail: String(ins?.detail || ''),
+        title: sanitizeJargon(ins?.title || 'Temuan Data'),
+        detail: sanitizeJargon(ins?.detail || ''),
         impact: /^high$/i.test(String(ins?.impact || '')) ? 'High' : 'Medium',
       }))
     : [];
 
+  const rawActions =
+    Array.isArray(raw?.prioritized_actions) && raw.prioritized_actions.length > 0
+      ? raw.prioritized_actions
+      : Array.isArray(raw?.recommendations)
+        ? raw.recommendations
+        : [];
+
+  const prioritized_actions =
+    rawActions.length > 0
+      ? rawActions.slice(0, 3).map((rec, idx) => {
+          const rawPrio = sanitizeJargon(rec?.priority || '');
+          const normalizedPrio = /^prioritas\s*[123]/i.test(rawPrio)
+            ? rawPrio
+            : defaultPriorityTag(idx);
+          return {
+            title: sanitizeJargon(rec?.title || `Langkah ${idx + 1}`),
+            action: sanitizeJargon(rec?.action || rec?.detail || ''),
+            priority: normalizedPrio,
+          };
+        })
+      : insights.slice(0, 3).map((ins, idx) => ({
+          title: ins.title,
+          action: ins.detail,
+          priority: defaultPriorityTag(idx),
+        }));
+
+  const rawSources = Array.isArray(raw?.sources) ? raw.sources : [];
+  let sources = rawSources
+    .slice(0, 6)
+    .map((src) => ({
+      metric_label: sanitizeJargon(src?.metric_label || src?.label || 'Metrik Data'),
+      metric_value: sanitizeJargon(src?.metric_value || src?.value || '—'),
+      // Preserve exact raw CSV column names in Lab's source_detail for audit traceability
+      source_detail: stripUrls(src?.source_detail || src?.detail || 'Dihitung langsung dari baris data yang dimasukkan.'),
+      basis_type: sanitizeJargon(src?.basis_type || 'Data User') || 'Data User',
+    }))
+    .filter((s) => s.metric_label && s.source_detail);
+
+  if (sources.length === 0) {
+    const rowCnt = preprocessed?.totalRowCount || 0;
+    const primaryCol = preprocessed?.primaryMetric || preprocessed?.headers?.[0] || 'data_utama';
+    const dimCol = preprocessed?.primaryDimension || preprocessed?.headers?.[0] || 'segmen';
+    sources = keyMetrics.slice(0, 4).map((km, idx) => ({
+      metric_label: km.label,
+      metric_value: km.value,
+      source_detail:
+        idx === 0
+          ? `Sumber: Kolom ${primaryCol} · Agregasi langsung dari ${rowCnt} baris data`
+          : `Sumber: Kolom ${dimCol} & ${primaryCol} · Perhitungan dari ${rowCnt} baris data`,
+      basis_type: 'Data User',
+    }));
+  }
+
   return {
-    executiveSummary: String(raw?.executiveSummary || 'Quantitative analysis complete.').trim(),
+    executiveSummary: sanitizeJargon(raw?.executiveSummary || 'Analisis data selesai disusun.'),
     keyMetrics,
+    breakdown_table,
     insights,
-    chartRecommendation: String(
+    prioritized_actions,
+    recommendations: prioritized_actions,
+    sources,
+    chartRecommendation: sanitizeJargon(
       raw?.chartRecommendation ||
-        'Render 1 primary trend/comparison chart and 1 segment breakdown chart.'
-    ).trim(),
+        'Tampilkan 1 grafik tren/perbandingan utama dan 1 grafik peringkat segmen.'
+    ),
   };
 }
 
@@ -596,21 +952,32 @@ function buildPreprocessedFallbackCharts(preprocessed) {
     timeSeriesRollup,
   } = preprocessed;
 
+  const topItem = dimensionRollup[0];
   const first =
     dateColumn && timeSeriesRollup.length >= 2
       ? {
-          title: `${primaryMetric} Over ${dateColumn}`,
+          insight_headline: `Pergerakan ${primaryMetric} sepanjang periode ${dateColumn}`,
+          takeaway_pill: `${timeSeriesRollup.length} Periode`,
+          title: `Pergerakan ${primaryMetric} per ${dateColumn}`,
+          chart_type: 'line',
           type: 'line',
           labels: timeSeriesRollup.map((d) => d.label),
           datasetLabel: `Total ${primaryMetric}`,
           data: timeSeriesRollup.map((d) => d.value),
+          datasets: [{ label: `Total ${primaryMetric}`, data: timeSeriesRollup.map((d) => d.value) }],
         }
       : {
-          title: `${primaryMetric} by ${primaryDimension}`,
+          insight_headline: topItem
+            ? `${topItem.label} memimpin kontribusi ${primaryMetric}`
+            : `Perbandingan ${primaryMetric} per ${primaryDimension}`,
+          takeaway_pill: topItem ? `Puncak: ${topItem.label}` : 'Perbandingan Segmen',
+          title: `${primaryMetric} per ${primaryDimension}`,
+          chart_type: 'horizontal_bar',
           type: 'bar',
           labels: dimensionRollup.map((d) => d.label),
           datasetLabel: `Total ${primaryMetric}`,
           data: dimensionRollup.map((d) => d.value),
+          datasets: [{ label: `Total ${primaryMetric}`, data: dimensionRollup.map((d) => d.value) }],
         };
 
   const breakdownSource =
@@ -621,34 +988,59 @@ function buildPreprocessedFallbackCharts(preprocessed) {
         : dimensionRollup;
   const breakdownDim = breakdownSource === dimensionRollup ? primaryDimension : secondaryDimension;
   const breakdownMetric =
-    breakdownSource === dimensionRollup ? `Total ${primaryMetric}` : `Mean ${secondaryMetric}`;
+    breakdownSource === dimensionRollup ? `Total ${primaryMetric}` : `Rata-rata ${secondaryMetric}`;
+  const leadBreak = breakdownSource[0];
 
   const second = {
-    title: `${breakdownMetric} by ${breakdownDim}`,
+    insight_headline: leadBreak
+      ? `${leadBreak.label} mencatat ${breakdownMetric.toLowerCase()} tertinggi`
+      : `Peringkat ${breakdownMetric} berdasarkan ${breakdownDim}`,
+    takeaway_pill: leadBreak ? `Unggul: ${leadBreak.label}` : 'Peringkat Kategori',
+    title: `${breakdownMetric} per ${breakdownDim}`,
+    chart_type: 'horizontal_bar',
     type: 'bar',
     labels: breakdownSource.slice(0, 6).map((d) => d.label),
     datasetLabel: breakdownMetric,
     data: breakdownSource.slice(0, 6).map((d) => d.value),
+    datasets: [
+      { label: breakdownMetric, data: breakdownSource.slice(0, 6).map((d) => d.value) },
+    ],
   };
 
   return [first, second];
 }
 
+function normalizeAdaptiveChartType(rawChartType, rawType, fallbackIndex = 0) {
+  const combined = String(rawChartType || rawType || '').toLowerCase().trim();
+  if (combined === 'line') {
+    return { chart_type: 'line', type: 'line' };
+  }
+  if (
+    combined === 'horizontal_bar' ||
+    combined === 'horizontal-bar' ||
+    combined === 'bar' ||
+    combined === 'doughnut'
+  ) {
+    return { chart_type: 'horizontal_bar', type: 'bar' };
+  }
+  return fallbackIndex === 0
+    ? { chart_type: 'line', type: 'line' }
+    : { chart_type: 'horizontal_bar', type: 'bar' };
+}
+
 function normalizeVisualizerOutput(raw, preprocessed) {
-  const validTypes = new Set(['bar', 'line', 'doughnut']);
   const rawCharts = Array.isArray(raw?.charts) ? raw.charts : [];
 
   const normalized = rawCharts.slice(0, 2).map((c, index) => {
-    const candidateType = String(c?.type || (index === 0 ? 'line' : 'bar')).toLowerCase();
-    const type = validTypes.has(candidateType) ? candidateType : index === 0 ? 'bar' : 'doughnut';
-    const labels = Array.isArray(c?.labels) ? c.labels.map((l) => String(l)) : [];
+    const { chart_type, type } = normalizeAdaptiveChartType(c?.chart_type, c?.type, index);
+    const labels = Array.isArray(c?.labels) ? c.labels.map((l) => sanitizeJargon(l)) : [];
 
     let datasets = [];
     if (Array.isArray(c?.datasets) && c.datasets.length > 0) {
       datasets = c.datasets
         .slice(0, 4)
         .map((ds, dsIdx) => ({
-          label: String(ds?.label || `Series ${dsIdx + 1}`),
+          label: sanitizeJargon(ds?.label || `Seri ${dsIdx + 1}`),
           data: Array.isArray(ds?.data)
             ? ds.data.map((n) => (Number.isFinite(Number(n)) ? Number(Number(n).toFixed(2)) : 0))
             : [],
@@ -657,7 +1049,7 @@ function normalizeVisualizerOutput(raw, preprocessed) {
     } else if (Array.isArray(c?.data)) {
       datasets = [
         {
-          label: String(c?.datasetLabel || preprocessed.primaryMetric || 'Value'),
+          label: sanitizeJargon(c?.datasetLabel || preprocessed.primaryMetric || 'Nilai'),
           data: c.data.map((n) => (Number.isFinite(Number(n)) ? Number(Number(n).toFixed(2)) : 0)),
         },
       ];
@@ -667,11 +1059,20 @@ function normalizeVisualizerOutput(raw, preprocessed) {
       ? Math.min(labels.length, ...datasets.map((d) => d.data.length))
       : 0;
 
+    const headline = sanitizeJargon(c?.insight_headline || c?.title || `Visualisasi ${index + 1}`);
+    const takeawayPill = sanitizeJargon(
+      c?.takeaway_pill || (chart_type === 'line' ? 'Tren Waktu' : 'Perbandingan')
+    );
+
     return {
-      title: String(c?.title || `Chart ${index + 1}`),
+      insight_headline: headline,
+      takeaway_pill: takeawayPill,
+      title: headline,
+      caption: sanitizeJargon(c?.caption || ''),
+      chart_type,
       type,
       labels: labels.slice(0, pairLen),
-      datasetLabel: datasets[0]?.label || preprocessed.primaryMetric || 'Value',
+      datasetLabel: datasets[0]?.label || preprocessed.primaryMetric || 'Nilai',
       data: (datasets[0]?.data || []).slice(0, pairLen),
       datasets: datasets.map((d) => ({
         label: d.label,
@@ -710,9 +1111,10 @@ export async function runDataArchitectAgent(preprocessed, goal, config, callback
   );
 
   const digest = buildPromptDigest(preprocessed);
-  const prompt = `You are Agent 1: Data Architect & SQL Cleaner for Hnfz Analyst (Lab Mode).
+  const prompt = `You are Agent 1: Data Auditor & SQL Cleaner for Hnfz Analyst (Lab Mode).
 Analyze the dataset summary and sample rows against the analysis goal.
-LANGUAGE RULE: Write all natural-language fields ("auditNotes" and "handoffSummary") in clear, natural, professional Bahasa Indonesia by default (unless the user's goal is explicitly written in another language, in which case match that language). Keep SQL syntax standard and valid.
+LANGUAGE RULE: Write all natural-language fields ("auditNotes" and "handoffSummary") in clear, natural Bahasa Indonesia by default (unless the user's goal is explicitly written in another language, in which case match that language). Keep SQL syntax standard and valid.
+${ANTI_JARGON_PROMPT_RULES}
 
 ANALYSIS GOAL: "${goal}"
 DATASET SUMMARY: ${JSON.stringify(digest, null, 2)}
@@ -731,7 +1133,7 @@ Use exact column names (${preprocessed.headers.join(', ')}) on table "${preproce
   const rawJson = await callGeminiHybrid({
     apiKey,
     modelName,
-    agentLabel: 'Agent 1 (Data Architect)',
+    agentLabel: 'Agent 1 (Data Auditor)',
     prompt,
     signal,
   });
@@ -765,47 +1167,78 @@ export async function runQuantStrategistAgent(
     'info',
     `Evaluating goal "${goal}" (Health ${architectOutput.healthScore}/100).`
   );
-  onLog?.(AGENT_IDS.STRATEGIST, 'thought', `Requesting quantitative insights from ${modelName}...`);
+  onLog?.(AGENT_IDS.STRATEGIST, 'thought', `Requesting Pattern Analyst breakdown & sources from ${modelName}...`);
 
   const digest = buildPromptDigest(preprocessed);
-  const prompt = `You are Agent 2: Quantitative Strategist for Hnfz Analyst (Lab Mode).
-Analyze dataset stats and Agent 1's handoff summary.
-LANGUAGE RULE: Write "executiveSummary", "keyMetrics[].label", "insights[].title", "insights[].detail", and "chartRecommendation" in clear, natural, professional Bahasa Indonesia by default (unless the user's goal is explicitly written in another language, in which case match that language).
+  const prompt = `You are Agent 2: Pattern Analyst for Hnfz Analyst (Lab Focus Mode).
+Analyze dataset stats and Agent 1's handoff summary to answer the user's question directly with real numbers from their data.
+LANGUAGE & CONCISENESS RULES (ANTI-WALL-OF-TEXT):
+- Write all natural-language text in clear, sharp, everyday Bahasa Indonesia by default (unless the user's goal is explicitly in another language).
+- STRICT BREVITY: "executiveSummary" MAX 2 short, punchy sentences (max 32 words) directly answering the user's question. Each "artinya", "note", "insights[].detail", and "prioritized_actions[].action" MUST be 1–2 short, scannable sentences.
+${ANTI_JARGON_PROMPT_RULES}
+- EXCEPTION FOR AUDIT TRACEABILITY: Inside "sources[].source_detail", you ARE explicitly allowed to cite the user's exact raw CSV column headers (e.g., "Sumber: Kolom margin_kotor_persen · Rata-rata dari 18 baris").
 
 ANALYSIS GOAL: "${goal}"
 AGENT 1 HANDOFF: "${architectOutput.handoffSummary}"
 AGENT 1 AUDIT NOTES: ${JSON.stringify(architectOutput.auditNotes)}
+EXACT COLUMN HEADERS: ${JSON.stringify(preprocessed.headers)}
+TOTAL ROWS: ${preprocessed.totalRowCount}
 DATASET STATS: ${JSON.stringify(digest, null, 2)}
 
 Return STRICT JSON matching this exact structure:
 {
-  "executiveSummary": "string",
-  "keyMetrics": [{ "label": "string", "value": "string", "trend": "up" }],
-  "insights": [{ "title": "string", "detail": "string", "impact": "High" }],
+  "executiveSummary": "string (max 2 short sentences directly answering goal)",
+  "keyMetrics": [
+    { "label": "string (plain Bahasa Indonesia, zero jargon)", "value": "string", "trend": "up", "artinya": "string (1 short sentence)" }
+  ],
+  "breakdown_table": [
+    {
+      "item": "string (exact product/channel/segment name from data)",
+      "metric_value": "string (e.g. Margin 51,6% · Rp 78,4 jt)",
+      "status": "↑ Paling Cuan",
+      "note": "string (max 12 words explaining why)"
+    }
+  ],
+  "insights": [
+    { "title": "string", "detail": "string (cite exact item/segment/numbers, max 2 short sentences)", "impact": "High" }
+  ],
+  "prioritized_actions": [
+    { "title": "string", "action": "string (max 1-2 concrete sentences)", "priority": "PRIORITAS 1 · Minggu Ini" },
+    { "title": "string", "action": "string (max 1-2 concrete sentences)", "priority": "PRIORITAS 2" },
+    { "title": "string", "action": "string (max 1-2 concrete sentences)", "priority": "PRIORITAS 3" }
+  ],
+  "sources": [
+    {
+      "metric_label": "string (matches a KPI or key finding)",
+      "metric_value": "string",
+      "source_detail": "Sumber: Kolom nama_kolom · Cara hitung dari N baris",
+      "basis_type": "Data User"
+    }
+  ],
   "chartRecommendation": "string"
 }
-"trend" must be "up", "down", or "neutral". "impact" must be "High" or "Medium".`;
+Provide 4 keyMetrics, 4–6 breakdown_table rows (allowed "status": "↑ Paling Cuan", "↑ Terbaik", "→ Stabil", or "! Perlu Dicek"), 3 insights, 3 prioritized_actions, and 4–5 sources with basis_type "Data User". "trend" must be "up", "down", or "neutral".`;
 
   const rawJson = await callGeminiHybrid({
     apiKey,
     modelName,
-    agentLabel: 'Agent 2 (Quant Strategist)',
+    agentLabel: 'Agent 2 (Pattern Analyst)',
     prompt,
     signal,
   });
   throwIfAborted(signal);
-  const result = normalizeStrategistOutput(rawJson);
+  const result = normalizeStrategistOutput(rawJson, preprocessed);
 
   onStatusChange?.(AGENT_IDS.STRATEGIST, AGENT_STATUS.HANDING_OFF);
   onLog?.(
     AGENT_IDS.STRATEGIST,
     'handoff',
-    `Passing ${result.insights.length} insights & chart spec -> Agent 03.`
+    `Passing ${result.insights.length} insights, ${result.breakdown_table.length} breakdown rows & chart spec -> Agent 03.`
   );
   onHandoff?.(AGENT_IDS.STRATEGIST, AGENT_IDS.VISUALIZER, result.chartRecommendation);
 
   onStatusChange?.(AGENT_IDS.STRATEGIST, AGENT_STATUS.DONE);
-  onLog?.(AGENT_IDS.STRATEGIST, 'success', 'Executive summary and KPIs complete.');
+  onLog?.(AGENT_IDS.STRATEGIST, 'success', 'Executive summary, breakdown table, and audit sources complete.');
   return result;
 }
 
@@ -820,10 +1253,14 @@ export async function runVisualizerAgent(preprocessed, strategistOutput, config,
   onLog?.(AGENT_IDS.VISUALIZER, 'thought', `Requesting Chart.js payloads from ${modelName}...`);
 
   const digest = buildPromptDigest(preprocessed);
-  const prompt = `You are Agent 3: UI/UX Data Visualizer for Hnfz Analyst (Lab Mode).
+  const prompt = `You are Agent 3: Brief Architect (Data Visualizer) for Hnfz Analyst (Lab Mode).
 Produce 2 distinct Chart.js payloads using real numbers from the dataset stats.
-Whenever 2+ metrics or cohorts are compared over time or categories, include 2+ series inside "datasets".
-LANGUAGE RULE: Write chart "title" and dataset "label" values in clear Bahasa Indonesia by default (matching the language of INSIGHTS / CHART RECOMMENDATION).
+RULES:
+- Write in clear, everyday Bahasa Indonesia by default (matching INSIGHTS).
+${ANTI_JARGON_PROMPT_RULES}
+- "insight_headline": Write a conclusion-first headline (e.g., "KOL Affiliate mencetak hasil omzet per iklan 2x lipat dibanding Meta Ads"), NOT a generic title.
+- "takeaway_pill": Short 2-4 word highlight tag (e.g., "Tertinggi: KOL 7,07x" or "Anomali: Juni 2026").
+- "chart_type": Choose ONLY "line" (for time-series / multi-period trends) OR "horizontal_bar" (for rankings, margin comparison, or head-to-head scores).
 
 CHART RECOMMENDATION: "${strategistOutput.chartRecommendation}"
 INSIGHTS: ${JSON.stringify(strategistOutput.insights)}
@@ -833,8 +1270,10 @@ Return STRICT JSON matching this exact structure:
 {
   "charts": [
     {
-      "title": "string",
-      "type": "bar",
+      "insight_headline": "string",
+      "takeaway_pill": "string",
+      "caption": "string (1 short sentence)",
+      "chart_type": "line",
       "labels": ["string"],
       "datasets": [
         { "label": "string", "data": [100] }
@@ -842,12 +1281,12 @@ Return STRICT JSON matching this exact structure:
     }
   ]
 }
-Provide exactly 2 charts. Allowed "type": "bar", "line", or "doughnut". Each dataset's "data" length must match "labels" length.`;
+Provide exactly 2 charts. Allowed "chart_type": "line" or "horizontal_bar". Each dataset's "data" length must match "labels" length.`;
 
   const rawJson = await callGeminiHybrid({
     apiKey,
     modelName,
-    agentLabel: 'Agent 3 (Visualizer)',
+    agentLabel: 'Agent 3 (Brief Architect)',
     prompt,
     signal,
   });
@@ -917,68 +1356,210 @@ export async function runMultiAgentPipeline(context, callbacks = {}) {
 
 function normalizePulseScout(raw, question) {
   return {
-    marketTopic: String(raw?.marketTopic || question).trim(),
-    marketStatus: String(raw?.marketStatus || 'Active · Shifting').trim(),
-    demandTrajectory: String(raw?.demandTrajectory || '+10% YoY').trim(),
+    marketTopic: sanitizeJargon(raw?.marketTopic || question),
+    marketStatus: sanitizeJargon(raw?.marketStatus || 'Aktif · Bergeser'),
+    demandTrajectory: sanitizeJargon(raw?.demandTrajectory || '+10% / tahun'),
     keyPlayers: Array.isArray(raw?.keyPlayers)
-      ? raw.keyPlayers.map((p) => String(p)).filter(Boolean).slice(0, 6)
+      ? raw.keyPlayers.map((p) => sanitizeJargon(p)).filter(Boolean).slice(0, 6)
       : [],
     segments: Array.isArray(raw?.segments)
       ? raw.segments.slice(0, 6).map((s) => ({
-          segment: String(s?.segment || 'Segment'),
-          priceRange: String(s?.priceRange || '—'),
-          targetBuyer: String(s?.targetBuyer || '—'),
-          trend: String(s?.trend || 'Stable'),
+          segment: sanitizeJargon(s?.segment || 'Segmen Pasar'),
+          priceRange: sanitizeJargon(s?.priceRange || '—'),
+          targetBuyer: sanitizeJargon(s?.targetBuyer || '—'),
+          trend: sanitizeJargon(s?.trend || 'Stabil'),
           sharePct: Number.isFinite(Number(s?.sharePct)) ? Number(s.sharePct) : 25,
         }))
       : [],
     methodologyNotes: Array.isArray(raw?.methodologyNotes)
-      ? raw.methodologyNotes.map((n) => String(n)).filter(Boolean)
-      : ['Synthesized from category structure and market signals.'],
-    handoffSummary: String(raw?.handoffSummary || 'Market segments and key players mapped.').trim(),
+      ? raw.methodologyNotes.map((n) => stripUrls(sanitizeJargon(n))).filter(Boolean)
+      : ['Disintesis dari struktur harga segmen dan pola permintaan pasar.'],
+    handoffSummary: sanitizeJargon(
+      raw?.handoffSummary || 'Peta segmen pasar dan pemain utama siap dianalisis.'
+    ),
   };
 }
 
-function normalizePulseStrategist(raw) {
+function clampScoreValue(val, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+
+function defaultScoreTag(key, score) {
+  if (key === 'competition') {
+    if (score >= 75) return 'Sangat Ketat';
+    if (score >= 50) return 'Moderat';
+    return 'Celah Terbuka';
+  }
+  if (score >= 78) return 'Sangat Kuat';
+  if (score >= 55) return 'Sehat';
+  return 'Waspada';
+}
+
+function normalizeScorecardEntry(entry, key, fallbackScore) {
+  const rawScore =
+    typeof entry === 'object' && entry !== null ? entry.score ?? entry.value : entry;
+  const score = clampScoreValue(rawScore, fallbackScore);
+  const rawTag =
+    typeof entry === 'object' && entry !== null
+      ? sanitizeJargon(entry.status || entry.tag || entry.label || '')
+      : '';
+  return {
+    score,
+    status: rawTag || defaultScoreTag(key, score),
+  };
+}
+
+function normalizeRadarBasisType(rawBasis, hasWebSource = false) {
+  const b = String(rawBasis || '').toLowerCase();
+  if (hasWebSource || b.includes('web') || b.includes('live') || b.includes('situs') || b.includes('berita')) {
+    return hasWebSource ? 'Web Live' : 'Benchmark Pasar';
+  }
+  if (b.includes('benchmark') || b.includes('pasar') || b.includes('industri')) {
+    return 'Benchmark Pasar';
+  }
+  return 'Estimasi AI';
+}
+
+function normalizePulseStrategist(raw, scoutOutput = null) {
   const validTrends = new Set(['up', 'down', 'neutral']);
   const normalizeItem = (item) => ({
-    title: String(item?.title || 'Market Signal'),
-    detail: String(item?.detail || ''),
-    whyItMatters: String(item?.whyItMatters || ''),
+    title: sanitizeJargon(item?.title || 'Sinyal Pasar'),
+    detail: sanitizeJargon(item?.detail || ''),
+    whyItMatters: sanitizeJargon(item?.whyItMatters || ''),
   });
 
+  const webSources = Array.isArray(scoutOutput?.webSources) ? scoutOutput.webSources : [];
+  const validWebSourceIds = new Set(webSources.map((ws) => normalizeSourceId(ws.id)).filter(Boolean));
+
+  const sc = raw?.scorecard || {};
+  const scorecard = {
+    momentum: normalizeScorecardEntry(sc.momentum, 'momentum', 80),
+    competition: normalizeScorecardEntry(sc.competition, 'competition', 65),
+    margin: normalizeScorecardEntry(sc.margin, 'margin', 72),
+    longevity: normalizeScorecardEntry(sc.longevity, 'longevity', 74),
+  };
+
+  const heroStats = Array.isArray(raw?.heroStats)
+    ? raw.heroStats.slice(0, 4).map((st) => {
+        const t = String(st?.trend || 'neutral').toLowerCase();
+        return {
+          label: sanitizeJargon(st?.label || 'Metrik Pasar'),
+          value: sanitizeJargon(st?.value ?? '—'),
+          trend: validTrends.has(t) ? t : 'neutral',
+          artinya: sanitizeJargon(st?.artinya || ''),
+        };
+      })
+    : [];
+
+  const opportunities = Array.isArray(raw?.opportunities)
+    ? raw.opportunities.slice(0, 3).map(normalizeItem)
+    : [];
+  const challenges = Array.isArray(raw?.challenges)
+    ? raw.challenges.slice(0, 3).map(normalizeItem)
+    : [];
+
+  const rawPlaybook = Array.isArray(raw?.playbook) ? raw.playbook : [];
+  const playbook =
+    rawPlaybook.length > 0
+      ? rawPlaybook.slice(0, 3).map((step, idx) => ({
+          stepTitle: sanitizeJargon(step?.stepTitle || step?.title || `Langkah ${idx + 1}`),
+          action: sanitizeJargon(step?.action || step?.detail || ''),
+          target: sanitizeJargon(step?.target || step?.tag || `Fokus 0${idx + 1}`),
+        }))
+      : opportunities.slice(0, 3).map((opp, idx) => ({
+          stepTitle: opp.title,
+          action: opp.detail || opp.whyItMatters,
+          target: idx === 0 ? 'Langkah Awal' : idx === 1 ? 'Diferensiasi' : 'Skalabilitas',
+        }));
+
+  if (playbook.length === 0 && scoutOutput?.segments?.length) {
+    scoutOutput.segments.slice(0, 3).forEach((seg) => {
+      playbook.push({
+        stepTitle: `Fokus Segmen ${seg.segment}`,
+        action: `Bidik pembeli ${seg.targetBuyer} di kisaran harga ${seg.priceRange}.`,
+        target: `Porsi ${seg.sharePct}%`,
+      });
+    });
+  }
+
+  const rawSources = Array.isArray(raw?.sources) ? raw.sources : [];
+  let sources = rawSources
+    .slice(0, 6)
+    .map((src, idx) => {
+      const candidateId = normalizeSourceId(src?.source_id || src?.sourceId || src?.id);
+      const matchedId = validWebSourceIds.has(candidateId)
+        ? candidateId
+        : webSources[idx]
+          ? normalizeSourceId(webSources[idx].id)
+          : '';
+      return {
+        source_id: matchedId,
+        metric_label: sanitizeJargon(src?.metric_label || src?.label || `Acuan ${idx + 1}`),
+        metric_value: sanitizeJargon(src?.metric_value || src?.value || '—'),
+        source_detail: stripUrls(
+          sanitizeJargon(
+            src?.source_detail ||
+              src?.detail ||
+              'Estimasi struktur harga dan pola konsumsi kategori pasar di Indonesia.'
+          )
+        ),
+        basis_type: normalizeRadarBasisType(src?.basis_type, Boolean(matchedId)),
+      };
+    })
+    .filter((s) => s.metric_label && s.source_detail);
+
+  if (sources.length === 0) {
+    heroStats.slice(0, 3).forEach((st, idx) => {
+      const ws = webSources[idx] || null;
+      sources.push({
+        source_id: ws ? normalizeSourceId(ws.id) : '',
+        metric_label: st.label,
+        metric_value: st.value,
+        source_detail: ws
+          ? `Disarikan dari temuan artikel ${ws.domain} terkait pergerakan kategori ini.`
+          : idx === 0
+            ? 'Rentang patokan harga dan perputaran transaksi umum pelaku usaha di kategori ini.'
+            : 'Sintesis pola permintaan konsumen dan struktur biaya rata-rata industri.',
+        basis_type: ws ? 'Web Live' : idx === 0 ? 'Benchmark Pasar' : 'Estimasi AI',
+      });
+    });
+    if (scoutOutput?.segments?.[0]) {
+      const topSeg = scoutOutput.segments[0];
+      const wsSeg = webSources[3] || webSources[0] || null;
+      sources.push({
+        source_id: wsSeg ? normalizeSourceId(wsSeg.id) : '',
+        metric_label: `Segmen ${topSeg.segment}`,
+        metric_value: `${topSeg.sharePct}% porsi · ${topSeg.priceRange}`,
+        source_detail: `Pemetaan rentang harga pasar untuk segmen pembeli ${topSeg.targetBuyer}.`,
+        basis_type: wsSeg ? 'Web Live' : 'Benchmark Pasar',
+      });
+    }
+  }
+
   return {
-    tldrVerdict: String(raw?.tldrVerdict || 'Market verdict ready.').trim(),
-    marketStatusBadge: String(raw?.marketStatusBadge || 'Active Market').trim(),
-    heroStats: Array.isArray(raw?.heroStats)
-      ? raw.heroStats.slice(0, 4).map((st) => {
-          const t = String(st?.trend || 'neutral').toLowerCase();
-          return {
-            label: String(st?.label || 'Metric'),
-            value: String(st?.value ?? '—'),
-            trend: validTrends.has(t) ? t : 'neutral',
-            artinya: String(st?.artinya || '').trim(),
-          };
-        })
-      : [],
-    opportunities: Array.isArray(raw?.opportunities)
-      ? raw.opportunities.slice(0, 4).map(normalizeItem)
-      : [],
-    challenges: Array.isArray(raw?.challenges)
-      ? raw.challenges.slice(0, 4).map(normalizeItem)
-      : [],
-    chartBrief: String(raw?.chartBrief || 'Generate 2 clear market trend & breakdown charts.').trim(),
+    tldrVerdict: sanitizeJargon(raw?.tldrVerdict || 'Ringkasan pasar siap dipelajari.'),
+    marketStatusBadge: sanitizeJargon(raw?.marketStatusBadge || 'Pasar Aktif'),
+    scorecard,
+    heroStats,
+    opportunities,
+    challenges,
+    playbook,
+    sources,
+    chartBrief: sanitizeJargon(
+      raw?.chartBrief ||
+        'Buat 1 grafik tren waktu (line) dan 1 grafik peringkat segmen (horizontal_bar).'
+    ),
   };
 }
 
 function normalizePulseStoryteller(raw, scoutOutput) {
-  const validTypes = new Set(['bar', 'line', 'doughnut']);
   const rawCharts = Array.isArray(raw?.charts) ? raw.charts : [];
 
   const charts = rawCharts.slice(0, 2).map((c, idx) => {
-    const candidateType = String(c?.type || (idx === 0 ? 'line' : 'doughnut')).toLowerCase();
-    const type = validTypes.has(candidateType) ? candidateType : idx === 0 ? 'line' : 'doughnut';
-    const labels = Array.isArray(c?.labels) ? c.labels.map((l) => String(l)) : [];
+    const { chart_type, type } = normalizeAdaptiveChartType(c?.chart_type, c?.type, idx);
+    const labels = Array.isArray(c?.labels) ? c.labels.map((l) => sanitizeJargon(l)) : [];
 
     let datasets = [];
     if (Array.isArray(c?.datasets) && c.datasets.length > 0) {
@@ -989,7 +1570,7 @@ function normalizePulseStoryteller(raw, scoutOutput) {
             ? ds.data.map((n) => (Number.isFinite(Number(n)) ? Number(Number(n).toFixed(2)) : 0))
             : [];
           return {
-            label: String(ds?.label || `Series ${dsIdx + 1}`),
+            label: sanitizeJargon(ds?.label || `Seri ${dsIdx + 1}`),
             data: rawVals.slice(0, labels.length || rawVals.length),
           };
         })
@@ -998,7 +1579,7 @@ function normalizePulseStoryteller(raw, scoutOutput) {
       const vals = c.data.map((n) => (Number.isFinite(Number(n)) ? Number(Number(n).toFixed(2)) : 0));
       datasets = [
         {
-          label: String(c?.datasetLabel || 'Value'),
+          label: sanitizeJargon(c?.datasetLabel || 'Indeks'),
           data: vals.slice(0, labels.length || vals.length),
         },
       ];
@@ -1008,9 +1589,17 @@ function normalizePulseStoryteller(raw, scoutOutput) {
       ? Math.min(labels.length, ...datasets.map((d) => d.data.length))
       : 0;
 
+    const headline = sanitizeJargon(c?.insight_headline || c?.title || `Grafik ${idx + 1}`);
+    const takeawayPill = sanitizeJargon(
+      c?.takeaway_pill || (chart_type === 'line' ? 'Momentum Tren' : 'Peta Segmen')
+    );
+
     return {
-      title: String(c?.title || `Chart ${idx + 1}`),
-      caption: String(c?.caption || c?.quickRead || '').trim(),
+      insight_headline: headline,
+      takeaway_pill: takeawayPill,
+      title: headline,
+      caption: sanitizeJargon(c?.caption || c?.quickRead || ''),
+      chart_type,
       type,
       labels: labels.slice(0, minSeriesLen),
       datasets: datasets.map((d) => ({
@@ -1024,14 +1613,20 @@ function normalizePulseStoryteller(raw, scoutOutput) {
     const segLabels = (scoutOutput.segments || []).map((s) => s.segment);
     const segData = (scoutOutput.segments || []).map((s) => s.sharePct);
     while (charts.length < 2) {
+      const isFirst = charts.length === 0;
       charts.push({
-        title: charts.length === 0 ? 'Market Demand Trajectory' : 'Segment Share (%)',
-        caption: 'Breakdown across active market segments.',
-        type: charts.length === 0 ? 'line' : 'doughnut',
-        labels: segLabels.length ? segLabels : ['Segment A', 'Segment B', 'Segment C'],
+        insight_headline: isFirst
+          ? 'Tren permintaan pasar terus tumbuh sejak 2024'
+          : `${segLabels[0] || 'Segmen Utama'} memimpin porsi pasar saat ini`,
+        takeaway_pill: isFirst ? 'Arah Tren' : 'Porsi Segmen (%)',
+        title: isFirst ? 'Tren Permintaan Pasar' : 'Porsi Segmen (%)',
+        caption: 'Cara baca cepat: bandingkan langsung porsi antar segmen utama.',
+        chart_type: isFirst ? 'line' : 'horizontal_bar',
+        type: isFirst ? 'line' : 'bar',
+        labels: segLabels.length ? segLabels : ['Segmen A', 'Segmen B', 'Segmen C'],
         datasets: [
           {
-            label: 'Share (%)',
+            label: 'Porsi Pasar (%)',
             data: segData.length ? segData : [45, 35, 20],
           },
         ],
@@ -1043,22 +1638,79 @@ function normalizePulseStoryteller(raw, scoutOutput) {
 }
 
 export async function runTrendScoutAgent(question, config, callbacks = {}) {
-  const { onStatusChange, onLog, onHandoff } = callbacks;
-  const { apiKey, signal } = config;
+  const { onStatusChange, onLog, onHandoff, onSearchUpdate } = callbacks;
+  const { apiKey, signal, proxyUrl = DEFAULT_PROXY_URL, isDemoMode = false } = config;
   const modelName = resolveActiveModel(config.modelName);
   const routeLabel = apiKey?.trim() ? 'Direct BYOK' : 'Free Proxy';
+  const todayFormatted = formatTodayIndonesian();
 
   throwIfAborted(signal);
   onStatusChange?.(PULSE_AGENT_IDS.SCOUT, AGENT_STATUS.THINKING);
-  onLog?.(PULSE_AGENT_IDS.SCOUT, 'info', `Scouting market landscape for: "${question}"`);
+  onLog?.(PULSE_AGENT_IDS.SCOUT, 'info', `Memindai lanskap pasar untuk: "${question}"`);
+
+  // Stage 1a: Call Cloudflare Worker Tavily Live Search ONCE per Radar run
+  const plannedQuery = buildRadarSearchQuery(question);
+  if (!signal?.aborted) {
+    onSearchUpdate?.({ status: 'searching', query: plannedQuery });
+  }
   onLog?.(
     PULSE_AGENT_IDS.SCOUT,
     'thought',
-    `Querying ${modelName} (${routeLabel}) for segment structure & key players...`
+    `Mencari referensi web terbaru ("${plannedQuery}")...`
   );
 
-  const prompt = `You are Agent 1: Trend Scout for Hnfz Analyst (Pulse Mode).
-Analyze the user's market question and respond in the EXACT SAME LANGUAGE as the question (Indonesian if Indonesian, English if English).
+  const searchOutcome = await fetchLiveWebSearch(question, {
+    proxyUrl,
+    signal,
+    maxResults: 6,
+    isDemoMode,
+  });
+  throwIfAborted(signal);
+
+  const liveWebSources = searchOutcome.results || [];
+  if (liveWebSources.length > 0) {
+    if (!signal?.aborted) {
+      onSearchUpdate?.({
+        status: 'done',
+        query: searchOutcome.query,
+        fetchedAt: searchOutcome.fetchedAt,
+        results: liveWebSources,
+      });
+    }
+    const domainList = liveWebSources
+      .slice(0, 3)
+      .map((r) => r.domain)
+      .join(', ');
+    const extraCount = liveWebSources.length > 3 ? ` +${liveWebSources.length - 3} situs` : '';
+    onLog?.(
+      PULSE_AGENT_IDS.SCOUT,
+      'success',
+      `Live Web: membaca ${liveWebSources.length} situs terverifikasi (${domainList}${extraCount}).`
+    );
+  } else {
+    if (!signal?.aborted) {
+      onSearchUpdate?.({ status: 'fallback', query: plannedQuery, results: [] });
+    }
+    onLog?.(
+      PULSE_AGENT_IDS.SCOUT,
+      'info',
+      'Pencarian live tidak tersedia saat ini; melanjutkan dengan patokan struktur pasar.'
+    );
+  }
+
+  onLog?.(
+    PULSE_AGENT_IDS.SCOUT,
+    'thought',
+    `Menyusun peta segmen & pemain utama via ${modelName} (${routeLabel})...`
+  );
+
+  const liveEvidenceBlock = buildLiveWebPromptBlock(todayFormatted, liveWebSources);
+
+  const prompt = `You are Agent 1: Trend Scout for Hnfz Analyst (Radar Mode).
+Analyze the user's market question and respond in clear, everyday Bahasa Indonesia by default (or match English if the user explicitly wrote in English).
+${ANTI_JARGON_PROMPT_RULES}
+
+${liveEvidenceBlock}
 
 USER QUESTION:
 "${question}"
@@ -1067,7 +1719,7 @@ Return STRICT JSON with this exact schema:
 {
   "marketTopic": "string",
   "marketStatus": "string (short 2-3 word status)",
-  "demandTrajectory": "string (e.g. +14% YoY or Shifting)",
+  "demandTrajectory": "string (e.g. +14% / tahun or Tumbuh Stabil — NEVER write YoY/MoM/CAGR)",
   "keyPlayers": ["string", "string", "string", "string"],
   "segments": [
     {
@@ -1079,7 +1731,7 @@ Return STRICT JSON with this exact schema:
     }
   ],
   "methodologyNotes": ["string", "string"],
-  "handoffSummary": "string (2-3 punchy sentences for Agent 2)"
+  "handoffSummary": "string (2-3 punchy sentences summarizing the latest real-time facts for Agent 2)"
 }
 Include 3-4 realistic segments whose sharePct values sum near 100.`;
 
@@ -1092,17 +1744,24 @@ Include 3-4 realistic segments whose sharePct values sum near 100.`;
   });
   throwIfAborted(signal);
   const result = normalizePulseScout(raw, question);
+  result.webSources = liveWebSources;
+  result.liveFetchedAt = searchOutcome.fetchedAt || null;
+  result.searchQuery = searchOutcome.query || plannedQuery;
+  result.isLiveGrounded = liveWebSources.length > 0;
+  result.todayFormatted = todayFormatted;
 
   onStatusChange?.(PULSE_AGENT_IDS.SCOUT, AGENT_STATUS.HANDING_OFF);
   onLog?.(
     PULSE_AGENT_IDS.SCOUT,
     'handoff',
-    `Mapped ${result.segments.length} segments -> passing to Vibe Strategist.`
+    `Memetakan ${result.segments.length} segmen${
+      result.isLiveGrounded ? ` + ${liveWebSources.length} sumber web` : ''
+    } -> oper ke Vibe Strategist.`
   );
   onHandoff?.(PULSE_AGENT_IDS.SCOUT, PULSE_AGENT_IDS.STRATEGIST, result.handoffSummary);
 
   onStatusChange?.(PULSE_AGENT_IDS.SCOUT, AGENT_STATUS.DONE);
-  onLog?.(PULSE_AGENT_IDS.SCOUT, 'success', 'Market scan complete.');
+  onLog?.(PULSE_AGENT_IDS.SCOUT, 'success', 'Pemetaan pasar selesai.');
   return result;
 }
 
@@ -1113,33 +1772,80 @@ export async function runVibeStrategistAgent(question, scoutOutput, config, call
 
   throwIfAborted(signal);
   onStatusChange?.(PULSE_AGENT_IDS.STRATEGIST, AGENT_STATUS.THINKING);
-  onLog?.(PULSE_AGENT_IDS.STRATEGIST, 'info', 'Distilling TL;DR verdict, opportunities, and risks...');
-  onLog?.(PULSE_AGENT_IDS.STRATEGIST, 'thought', `Synthesizing lively takeaways via ${modelName}...`);
+  onLog?.(PULSE_AGENT_IDS.STRATEGIST, 'info', 'Mengukur skor pasar, peluang, risiko & memetakan sumber...');
+  onLog?.(PULSE_AGENT_IDS.STRATEGIST, 'thought', `Menyintesis kesimpulan tajam via ${modelName}...`);
 
-  const prompt = `You are Agent 2: Vibe Strategist for Hnfz Analyst (Pulse Mode).
-Write sharp, lively, anti-boring market intelligence matching the user's language (natural conversational Indonesian if the question is Indonesian; crisp modern English if English).
+  const todayFormatted = scoutOutput?.todayFormatted || formatTodayIndonesian();
+  const liveWebSources = Array.isArray(scoutOutput?.webSources) ? scoutOutput.webSources : [];
+  const liveEvidenceBlock = buildLiveWebPromptBlock(todayFormatted, liveWebSources);
+  const scoutDigest = {
+    marketTopic: scoutOutput?.marketTopic,
+    marketStatus: scoutOutput?.marketStatus,
+    demandTrajectory: scoutOutput?.demandTrajectory,
+    keyPlayers: scoutOutput?.keyPlayers,
+    segments: scoutOutput?.segments,
+    handoffSummary: scoutOutput?.handoffSummary,
+  };
+
+  const sourcesInstruction =
+    liveWebSources.length > 0
+      ? `- sources: 4–6 mapped items connecting your exact heroStats/insights to the verified live web sources above. Set "source_id" strictly to one of (${liveWebSources
+          .map((s) => `"${s.id}"`)
+          .join(', ')}), "basis_type" to "Web Live", and write a concise 1-line "source_detail" explaining what fact from that site supports the metric (NEVER invent or output URLs).`
+      : `- sources: 4–5 transparent mapped basis items explaining where the numbers/estimates come from ("source_id": "", allowed "basis_type": ONLY "Benchmark Pasar" or "Estimasi AI", STRICTLY NO URLs).`;
+
+  const prompt = `You are Agent 2: Vibe Strategist for Hnfz Analyst (Radar Mode).
+Write sharp, scannable, anti-wall-of-text market intelligence in clear, lively, everyday Bahasa Indonesia by default (or match English if the user's question is in English).
+${ANTI_JARGON_PROMPT_RULES}
+
+${liveEvidenceBlock}
 
 USER QUESTION: "${question}"
-SCOUT OUTPUT: ${JSON.stringify(scoutOutput, null, 2)}
+SCOUT OUTPUT: ${JSON.stringify(scoutDigest, null, 2)}
 
-RULES:
-- tldrVerdict: MAX 2 short, punchy sentences.
-- heroStats: 4 items, each with a concise 1-line "artinya" micro-explanation.
-- opportunities & challenges: 2-3 bite-sized items each, with short bold title, 1 crisp sentence "detail", and 1-line "whyItMatters".
-- chartBrief: Explicitly ask Agent 3 to compare at least 2 contrasting sub-trends or segments side-by-side on Chart 1 (e.g., rising niche vs traditional segment, or product A vs product B) plus a segment breakdown on Chart 2.
+STRICT BREVITY & TRANSPARENCY RULES:
+- tldrVerdict: MAX 2 short, punchy sentences (max 28 words total) reflecting the freshest real-time market reality.
+- scorecard: 4 numeric scores (0–100 integer) + 1–2 word status tag for:
+  1) momentum (Momentum Tren)
+  2) competition (Tingkat Persaingan — higher = fiercer competition)
+  3) margin (Potensi Margin)
+  4) longevity (Ketahanan Tren — higher = durable long-term, lower = short FOMO)
+- heroStats: 4 items in plain Bahasa Indonesia (NEVER write YoY, MoM, CAGR, Price Floor, Matcha Share, AOV, ROAS), each with a crisp 1-line "artinya" (max 12 words).
+- opportunities & challenges: 3 items each; "detail" MAX 1 short sentence, "whyItMatters" MAX 1 short sentence.
+- playbook: 3 concrete tactical steps; each "action" MAX 1–2 short, punchy sentences and "target" a 2–3 word tag.
+${sourcesInstruction}
+- chartBrief: Ask Agent 3 for 1 multi-series "line" trend comparison chart and 1 "horizontal_bar" segment/margin/head-to-head comparison chart.
 
 Return STRICT JSON with this exact schema:
 {
   "tldrVerdict": "string",
-  "marketStatusBadge": "string",
+  "marketStatusBadge": "string (2-3 words)",
+  "scorecard": {
+    "momentum": { "score": 84, "status": "Sangat Kuat" },
+    "competition": { "score": 68, "status": "Moderat" },
+    "margin": { "score": 76, "status": "Sehat" },
+    "longevity": { "score": 79, "status": "Tahan Lama" }
+  },
   "heroStats": [
-    { "label": "string", "value": "string", "trend": "up", "artinya": "string" }
+    { "label": "string (plain Bahasa)", "value": "string (e.g. +18% / tahun)", "trend": "up", "artinya": "string" }
   ],
   "opportunities": [
     { "title": "string", "detail": "string", "whyItMatters": "string" }
   ],
   "challenges": [
     { "title": "string", "detail": "string", "whyItMatters": "string" }
+  ],
+  "playbook": [
+    { "stepTitle": "string", "action": "string", "target": "Eksekusi 30 Hari" }
+  ],
+  "sources": [
+    {
+      "source_id": "S1",
+      "metric_label": "string (matches a heroStat or key figure)",
+      "metric_value": "string",
+      "source_detail": "string (1-line factual explanation, NO URLs)",
+      "basis_type": "${liveWebSources.length > 0 ? 'Web Live' : 'Benchmark Pasar'}"
+    }
   ],
   "chartBrief": "string"
 }
@@ -1153,14 +1859,14 @@ Return STRICT JSON with this exact schema:
     signal,
   });
   throwIfAborted(signal);
-  const result = normalizePulseStrategist(raw);
+  const result = normalizePulseStrategist(raw, scoutOutput);
 
   onStatusChange?.(PULSE_AGENT_IDS.STRATEGIST, AGENT_STATUS.HANDING_OFF);
-  onLog?.(PULSE_AGENT_IDS.STRATEGIST, 'handoff', 'Passing verdict & chart brief -> Visual Storyteller.');
+  onLog?.(PULSE_AGENT_IDS.STRATEGIST, 'handoff', 'Oper skor, kesimpulan & brief grafik -> Visual Storyteller.');
   onHandoff?.(PULSE_AGENT_IDS.STRATEGIST, PULSE_AGENT_IDS.STORYTELLER, result.chartBrief);
 
   onStatusChange?.(PULSE_AGENT_IDS.STRATEGIST, AGENT_STATUS.DONE);
-  onLog?.(PULSE_AGENT_IDS.STRATEGIST, 'success', 'Vibe check & insights ready.');
+  onLog?.(PULSE_AGENT_IDS.STRATEGIST, 'success', 'Skor pasar & rekomendasi siap.');
   return result;
 }
 
@@ -1177,33 +1883,52 @@ export async function runVisualStorytellerAgent(
 
   throwIfAborted(signal);
   onStatusChange?.(PULSE_AGENT_IDS.STORYTELLER, AGENT_STATUS.THINKING);
-  onLog?.(PULSE_AGENT_IDS.STORYTELLER, 'info', 'Designing 2 visual charts with quick-read captions...');
-  onLog?.(PULSE_AGENT_IDS.STORYTELLER, 'thought', `Generating Chart.js payloads via ${modelName}...`);
+  onLog?.(PULSE_AGENT_IDS.STORYTELLER, 'info', 'Merancang 2 grafik adaptif beserta panduan baca cepat...');
+  onLog?.(PULSE_AGENT_IDS.STORYTELLER, 'thought', `Menyusun payload Chart.js via ${modelName}...`);
 
-  const prompt = `You are Agent 3: Visual Storyteller for Hnfz Analyst (Pulse Mode).
-Generate 2 engaging Chart.js payloads in the same language as the user's question.
-CRITICAL RULE: Whenever 2 or more items, segments, or contrasting trends are compared (e.g., Matcha vs Kopi Susu, Pensil Kayu vs Mekanik, Rising Niche vs Traditional Segment, Local vs Global), Chart 1 MUST include 2+ distinct series inside "datasets" so users can compare curves side-by-side.
+  const todayFormatted = scoutOutput?.todayFormatted || formatTodayIndonesian();
+  const liveWebSources = Array.isArray(scoutOutput?.webSources) ? scoutOutput.webSources : [];
+  const liveEvidenceBlock = buildLiveWebPromptBlock(todayFormatted, liveWebSources);
+  const currentYear = new Date().getFullYear();
+  const yearLabelsExample = [
+    String(currentYear - 3),
+    String(currentYear - 2),
+    String(currentYear - 1),
+    String(currentYear),
+  ];
+
+  const prompt = `You are Agent 3: Visual Storyteller for Hnfz Analyst (Radar Mode).
+Generate 2 engaging Chart.js payloads in clear, everyday Bahasa Indonesia (or matching the user's question language), grounded in the real-time web facts and segments below.
+RULES:
+${ANTI_JARGON_PROMPT_RULES}
+- "insight_headline": Write a conclusion-first headline (e.g., "Minat matcha mulai menyalip pertumbuhan kopi susu sejak ${currentYear - 1}"), NOT a generic label.
+- "takeaway_pill": Short 2-4 word highlight tag (e.g., "Titik Balik: Awal ${currentYear}" or "Margin Tertinggi: 45%").
+- "chart_type": Choose ONLY "line" (for time-series / multi-year trends up to ${currentYear}; include 2+ series in "datasets" when comparing items) OR "horizontal_bar" (for segment share rankings, margin comparison, or head-to-head scores).
+
+${liveEvidenceBlock}
 
 USER QUESTION: "${question}"
 CHART BRIEF: "${strategistOutput.chartBrief}"
+HERO STATS: ${JSON.stringify(strategistOutput.heroStats)}
 SEGMENTS: ${JSON.stringify(scoutOutput.segments)}
 
 Return STRICT JSON with this exact schema:
 {
   "charts": [
     {
-      "title": "string",
-      "caption": "string (1 sentence starting with 'Cara baca cepat:' if Indonesian or 'Quick read:' if English)",
-      "type": "line",
-      "labels": ["2023", "2024", "2025", "2026"],
+      "insight_headline": "string",
+      "takeaway_pill": "string",
+      "caption": "string (1 short sentence starting with 'Cara baca cepat:')",
+      "chart_type": "line",
+      "labels": ${JSON.stringify(yearLabelsExample)},
       "datasets": [
-        { "label": "Series A", "data": [100, 120, 145, 175] },
-        { "label": "Series B", "data": [110, 108, 104, 101] }
+        { "label": "Seri A", "data": [100, 125, 155, 190] },
+        { "label": "Seri B", "data": [110, 112, 108, 105] }
       ]
     }
   ]
 }
-Provide exactly 2 distinct charts. Allowed "type": "line", "bar", or "doughnut". Each dataset's "data" array must match "labels" length.`;
+Provide exactly 2 distinct charts (ideally Chart 1 "line" and Chart 2 "horizontal_bar", or whichever fits best). Allowed "chart_type": "line" or "horizontal_bar". Each dataset's "data" array must match "labels" length.`;
 
   const raw = await callGeminiHybrid({
     apiKey,
@@ -1219,16 +1944,23 @@ Provide exactly 2 distinct charts. Allowed "type": "line", "bar", or "doughnut".
   onLog?.(
     PULSE_AGENT_IDS.STORYTELLER,
     'handoff',
-    `Publishing "${result.charts[0]?.title}" & "${result.charts[1]?.title}".`
+    `Menampilkan "${result.charts[0]?.title}" & "${result.charts[1]?.title}".`
   );
 
   onStatusChange?.(PULSE_AGENT_IDS.STORYTELLER, AGENT_STATUS.DONE);
-  onLog?.(PULSE_AGENT_IDS.STORYTELLER, 'success', 'Visual story complete.');
+  onLog?.(PULSE_AGENT_IDS.STORYTELLER, 'success', 'Visualisasi pasar selesai.');
   return result;
 }
 
 export async function runPulsePipeline(context, callbacks = {}) {
-  const { question, apiKey = '', modelName = DEFAULT_MODEL, signal } = context;
+  const {
+    question,
+    apiKey = '',
+    modelName = DEFAULT_MODEL,
+    proxyUrl = DEFAULT_PROXY_URL,
+    isDemoMode = false,
+    signal,
+  } = context;
   const { onStatusChange, onLog, onAgentComplete } = callbacks;
 
   const cleanQuestion = (question || '').trim();
@@ -1236,18 +1968,40 @@ export async function runPulsePipeline(context, callbacks = {}) {
     throw new Error('Please enter a market question first.');
   }
 
-  const config = { apiKey, modelName: resolveActiveModel(modelName), signal };
+  const config = {
+    apiKey,
+    modelName: resolveActiveModel(modelName),
+    proxyUrl,
+    isDemoMode,
+    signal,
+  };
   let activeAgent = PULSE_AGENT_IDS.SCOUT;
 
   try {
     const scout = await runTrendScoutAgent(cleanQuestion, config, callbacks);
     throwIfAborted(signal);
-    onAgentComplete?.(PULSE_AGENT_IDS.SCOUT, { scout });
+    const webSources = Array.isArray(scout.webSources) ? scout.webSources : [];
+    const liveFetchedAt = scout.liveFetchedAt || null;
+    const isLiveGrounded = Boolean(scout.isLiveGrounded && webSources.length > 0);
+
+    onAgentComplete?.(PULSE_AGENT_IDS.SCOUT, {
+      scout,
+      webSources,
+      liveFetchedAt,
+      isLiveGrounded,
+    });
 
     activeAgent = PULSE_AGENT_IDS.STRATEGIST;
     const strategist = await runVibeStrategistAgent(cleanQuestion, scout, config, callbacks);
     throwIfAborted(signal);
-    onAgentComplete?.(PULSE_AGENT_IDS.STRATEGIST, { scout, strategist });
+    onAgentComplete?.(PULSE_AGENT_IDS.STRATEGIST, {
+      scout,
+      strategist,
+      webSources,
+      liveFetchedAt,
+      isLiveGrounded,
+      sources: strategist.sources,
+    });
 
     activeAgent = PULSE_AGENT_IDS.STORYTELLER;
     const storyteller = await runVisualStorytellerAgent(
@@ -1258,9 +2012,25 @@ export async function runPulsePipeline(context, callbacks = {}) {
       callbacks
     );
     throwIfAborted(signal);
-    onAgentComplete?.(PULSE_AGENT_IDS.STORYTELLER, { scout, strategist, storyteller });
+    onAgentComplete?.(PULSE_AGENT_IDS.STORYTELLER, {
+      scout,
+      strategist,
+      storyteller,
+      webSources,
+      liveFetchedAt,
+      isLiveGrounded,
+      sources: strategist.sources,
+    });
 
-    return { scout, strategist, storyteller };
+    return {
+      scout,
+      strategist,
+      storyteller,
+      webSources,
+      liveFetchedAt,
+      isLiveGrounded,
+      sources: strategist.sources,
+    };
   } catch (err) {
     if (err?.name === 'AbortError' || signal?.aborted) {
       throw err;

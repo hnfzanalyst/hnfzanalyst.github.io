@@ -1,11 +1,14 @@
-import { SAMPLE_DATASETS } from './sample-data.js';
+import { RADAR_TOPIC_CATEGORIES, SAMPLE_DATASETS } from './sample-data.js';
 import {
+  DEFAULT_PROXY_URL,
   DEFAULT_MODEL,
   AGENT_IDS,
   PULSE_AGENT_IDS,
   AGENT_STATUS,
   resolveActiveModel,
   migrateStoredModelId,
+  normalizeSourceId,
+  sanitizeExternalUrl,
   runMultiAgentPipeline,
   runPulsePipeline,
 } from './agents.js';
@@ -37,11 +40,27 @@ const state = {
   apiKey: '',
   modelName: DEFAULT_MODEL,
 
+  telemetry: {
+    popoverOpen: false,
+    checked: false,
+    ok: false,
+    latencyMs: null,
+    geminiReady: true,
+    tavilyReady: true,
+    isOffline: typeof navigator !== 'undefined' && navigator.onLine === false,
+  },
+
   pulse: {
     isRunning: false,
+    lastQuestion: '',
+    activeCategory: 'ide-bisnis',
+    shownTopicIndices: {},
+    lastDisplayedIndices: {},
+    stepperCompleted: false,
+    stepperDetailsExpanded: false,
     logsOpen: false,
-    deepDiveOpen: false,
-    activeTab: 'segments',
+    sourcesOpen: false,
+    drawerTab: 'logs',
     logCount: 0,
     agentPayloads: {
       [PULSE_AGENT_IDS.SCOUT]: null,
@@ -54,10 +73,13 @@ const state = {
 
   studio: {
     dataset: null,
+    lastRun: null,
     isRunning: false,
+    stepperCompleted: false,
+    stepperDetailsExpanded: false,
     logsOpen: false,
-    workbenchOpen: false,
-    activeWbTab: 'sql',
+    sourcesOpen: false,
+    drawerTab: 'logs',
     logCount: 0,
     agentPayloads: {
       [AGENT_IDS.ARCHITECT]: null,
@@ -82,7 +104,482 @@ let activeRunToken = 0;
 let pushedResultsHistoryDepth = 0;
 let suppressNextPopState = false;
 
+/* =========================================================
+   Real-Time AI Agent Cursor (V2.2 Curved Bezier Flight, Click Ripple, Figma Marquee & Relay)
+   ========================================================= */
+const AGENT_CURSOR_PERSONAS = {
+  pulse: {
+    [PULSE_AGENT_IDS.SCOUT]: {
+      name: 'Trend Scout',
+      theme: 'cobalt',
+      ripple: 'cobalt',
+      marqueeTag: 'Inspecting · Trend Scout',
+      defaultAction: '🔍 Mencari data web terbaru...',
+    },
+    [PULSE_AGENT_IDS.STRATEGIST]: {
+      name: 'Vibe Strategist',
+      theme: 'lime',
+      ripple: 'lime',
+      marqueeTag: 'Scoring · Vibe Strategist',
+      defaultAction: '⚡ Mengukur skor & peluang...',
+    },
+    [PULSE_AGENT_IDS.STORYTELLER]: {
+      name: 'Visual Storyteller',
+      theme: 'indigo',
+      ripple: 'cobalt',
+      marqueeTag: 'Building · Storyteller',
+      defaultAction: '✨ Merakit grafik & kartu...',
+    },
+  },
+  studio: {
+    [AGENT_IDS.ARCHITECT]: {
+      name: 'Data Auditor',
+      theme: 'cobalt',
+      ripple: 'cobalt',
+      marqueeTag: 'Inspecting · Data Auditor',
+      defaultAction: '🔎 Memindai baris & anomali...',
+    },
+    [AGENT_IDS.STRATEGIST]: {
+      name: 'Pattern Analyst',
+      theme: 'lime',
+      ripple: 'lime',
+      marqueeTag: 'Mapping · Pattern Analyst',
+      defaultAction: '📊 Memetakan juara vs waspada...',
+    },
+    [AGENT_IDS.VISUALIZER]: {
+      name: 'Brief Architect',
+      theme: 'indigo',
+      ripple: 'cobalt',
+      marqueeTag: 'Building · Brief Architect',
+      defaultAction: '✨ Menyusun laporan & jejak data...',
+    },
+  },
+};
+
+const activeCursorRipples = new Set();
+
+const agentCursorState = {
+  active: false,
+  mode: 'pulse',
+  agentId: null,
+  customActionText: '',
+  tick: 0,
+  rafId: null,
+  relayToken: 0,
+  relayTimerId: null,
+  relayCleanTimerId: null,
+  focusedEl: null,
+  x: 42,
+  y: 124,
+  tiltDeg: 0,
+  clickPressUntil: 0,
+  phase: 'dwell', // 'flight' | 'dwell'
+  flight: null,
+  dwellStart: 0,
+  dwellEnd: 0,
+  dwellAnchor: { x: 42, y: 124 },
+  floatSeed: 0,
+};
+
+function prefersReducedMotion() {
+  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+}
+
+function clearAgentCursorMarquee() {
+  if (agentCursorState.focusedEl) {
+    agentCursorState.focusedEl.classList.remove('figma-select-active');
+    agentCursorState.focusedEl.removeAttribute('data-figma-tag');
+    agentCursorState.focusedEl = null;
+  }
+  document.querySelectorAll('.figma-select-active').forEach((el) => {
+    el.classList.remove('figma-select-active');
+    el.removeAttribute('data-figma-tag');
+  });
+}
+
+function clearAllCursorRipples() {
+  activeCursorRipples.forEach((entry) => {
+    clearTimeout(entry.timeoutId);
+    entry.el.remove();
+  });
+  activeCursorRipples.clear();
+  document.querySelectorAll('.cursor-ripple').forEach((el) => el.remove());
+}
+
+function spawnCursorClickRipple(x, y, rippleTone = 'cobalt') {
+  if (!agentCursorState.active || prefersReducedMotion()) return;
+  const ripple = document.createElement('div');
+  ripple.className = `cursor-ripple cursor-ripple--${rippleTone === 'lime' ? 'lime' : 'cobalt'}`;
+  ripple.style.left = `${Math.round(x + 2)}px`;
+  ripple.style.top = `${Math.round(y + 2)}px`;
+  ripple.setAttribute('aria-hidden', 'true');
+
+  const entry = { el: ripple, timeoutId: null };
+  const cleanup = () => {
+    clearTimeout(entry.timeoutId);
+    activeCursorRipples.delete(entry);
+    ripple.remove();
+  };
+  entry.timeoutId = window.setTimeout(cleanup, 580);
+  ripple.addEventListener('animationend', cleanup, { once: true });
+
+  activeCursorRipples.add(entry);
+  document.body.appendChild(ripple);
+}
+
+function stopAgentCursor() {
+  agentCursorState.active = false;
+  agentCursorState.relayToken += 1;
+  agentCursorState.customActionText = '';
+
+  if (agentCursorState.rafId !== null) {
+    cancelAnimationFrame(agentCursorState.rafId);
+    agentCursorState.rafId = null;
+  }
+  if (agentCursorState.relayTimerId !== null) {
+    clearTimeout(agentCursorState.relayTimerId);
+    agentCursorState.relayTimerId = null;
+  }
+  if (agentCursorState.relayCleanTimerId !== null) {
+    clearTimeout(agentCursorState.relayCleanTimerId);
+    agentCursorState.relayCleanTimerId = null;
+  }
+
+  clearAgentCursorMarquee();
+  clearAllCursorRipples();
+
+  if (dom.agentCursorBody) {
+    dom.agentCursorBody.classList.remove('is-relay-out', 'is-relay-in');
+  }
+  if (dom.agentCursorArrowWrap) {
+    dom.agentCursorArrowWrap.style.transform = '';
+  }
+  if (dom.agentLiveCursor) {
+    dom.agentLiveCursor.classList.remove('is-visible');
+  }
+}
+
+function getActiveCursorPersona() {
+  const group = AGENT_CURSOR_PERSONAS[agentCursorState.mode] || AGENT_CURSOR_PERSONAS.pulse;
+  return group[agentCursorState.agentId] || Object.values(group)[0];
+}
+
+function syncCursorPersonaDom() {
+  if (!dom.agentLiveCursor) return;
+  const persona = getActiveCursorPersona();
+  if (!persona) return;
+  dom.agentLiveCursor.dataset.theme = persona.theme;
+  if (dom.agentCursorName) {
+    dom.agentCursorName.textContent = persona.name;
+  }
+  if (dom.agentCursorAction) {
+    dom.agentCursorAction.textContent =
+      agentCursorState.customActionText || persona.defaultAction;
+  }
+}
+
+function setAgentCursorActionText(mode, agentId, text) {
+  if (!agentCursorState.active || agentCursorState.mode !== mode) return;
+  if (agentId && agentCursorState.agentId !== agentId) return;
+  agentCursorState.customActionText = String(text || '').trim();
+  syncCursorPersonaDom();
+}
+
+function clampCursorViewportPoint(rawX, rawY) {
+  const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+  const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+  const measuredW = dom.agentLiveCursor?.offsetWidth || 240;
+  const cursorW = Math.max(185, Math.min(320, measuredW));
+
+  const maxX = Math.max(16, vw - cursorW - 16);
+  const maxY = Math.max(80, vh - 60);
+
+  return {
+    x: Math.max(16, Math.min(maxX, rawX)),
+    y: Math.max(80, Math.min(maxY, rawY)),
+    vw,
+    vh,
+    cursorW,
+  };
+}
+
+function collectVisibleCursorTargets(mode) {
+  const root = mode === 'pulse' ? dom.pulseViewResults : dom.viewResults;
+  if (!root || root.classList.contains('hidden')) return [];
+
+  const selectors =
+    mode === 'pulse'
+      ? [
+          '.pulse-step[data-status="THINKING"], .pulse-step[data-status="HANDING OFF"], .pulse-step[data-status="RUNNING"]',
+          '#pulse-loading-state',
+          '#pulse-section-vibe > .bento-card',
+          '#pulse-scorecard-grid > div',
+          '#pulse-stats-grid > div',
+          '#pulse-section-charts .bento-card',
+          '#pulse-section-reality > .bento-card',
+          '#pulse-playbook-grid > article',
+        ]
+      : [
+          '.stepper-step[data-status="THINKING"], .stepper-step[data-status="HANDING OFF"], .stepper-step[data-status="RUNNING"]',
+          '#lab-data-health-strip',
+          '#analysis-loading-state',
+          '#section-verdict > .surface-card',
+          '#kpi-grid > div',
+          '#section-charts .surface-card',
+          '#lab-breakdown-card',
+          '#insights-list > article',
+          '#recommendations-list > article',
+        ];
+
+  const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+  const matches = [];
+  const seen = new Set();
+
+  selectors.forEach((sel) => {
+    root.querySelectorAll(sel).forEach((el) => {
+      if (seen.has(el)) return;
+      seen.add(el);
+      if (el.classList.contains('hidden') || el.closest('.hidden')) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      // Strictly visible in-viewport elements only
+      if (rect.top >= 76 && rect.bottom <= vh - 24) {
+        matches.push({ el, rect });
+      }
+    });
+  });
+
+  return matches;
+}
+
+function launchNextCursorFlight(now, preferFirstTarget = false) {
+  if (!agentCursorState.active || !dom.agentLiveCursor) return;
+
+  const targets = collectVisibleCursorTargets(agentCursorState.mode);
+  let targetEl = null;
+  let destX = 0;
+  let destY = 0;
+
+  if (targets.length > 0) {
+    let pickIdx = 0;
+    if (!preferFirstTarget && targets.length > 1) {
+      pickIdx = agentCursorState.tick % targets.length;
+      if (targets[pickIdx].el === agentCursorState.focusedEl) {
+        pickIdx = (pickIdx + 1) % targets.length;
+      }
+    }
+    const chosen = targets[pickIdx];
+    targetEl = chosen.el;
+    const rect = chosen.rect;
+    const xRatios = [0.54, 0.28, 0.68, 0.4];
+    const ratio = xRatios[agentCursorState.tick % xRatios.length];
+    const rawX = rect.left + Math.min(rect.width - 28, Math.max(20, rect.width * ratio));
+    const rawY = Math.max(rect.top + 16, Math.min(rect.top + 44, rect.bottom - 16));
+    const clamped = clampCursorViewportPoint(rawX, rawY);
+    destX = clamped.x;
+    destY = clamped.y;
+  } else {
+    // Safe top-center viewport fallback if user scrolled away on small mobile (never (0, 0))
+    const vw = window.innerWidth || document.documentElement.clientWidth || 390;
+    const driftOffsets = [-26, 18, -10, 24];
+    const offset = driftOffsets[agentCursorState.tick % driftOffsets.length];
+    const fallback = clampCursorViewportPoint(vw * 0.36 + offset, 126 + (agentCursorState.tick % 3) * 20);
+    destX = fallback.x;
+    destY = fallback.y;
+  }
+
+  // Clear previous Figma marquee as cursor lifts off toward next target
+  clearAgentCursorMarquee();
+
+  const p0 = { x: agentCursorState.x, y: agentCursorState.y };
+  const p1 = { x: destX, y: destY };
+  const dx = p1.x - p0.x;
+  const dy = p1.y - p0.y;
+  const dist = Math.hypot(dx, dy);
+
+  // Build smooth randomized quadratic Bezier control point P_ctrl
+  const midX = (p0.x + p1.x) * 0.5;
+  const midY = (p0.y + p1.y) * 0.5;
+  const normLen = dist > 1 ? dist : 1;
+  const perpX = -dy / normLen;
+  const perpY = dx / normLen;
+  const arcSign = (agentCursorState.tick % 2 === 0 ? 1 : -1) * (Math.random() < 0.25 ? -1 : 1);
+  const arcMag = Math.min(68, Math.max(18, dist * (0.18 + Math.random() * 0.14))) * arcSign;
+  const ctrlClamped = clampCursorViewportPoint(midX + perpX * arcMag, midY + perpY * arcMag - 12);
+
+  const duration = Math.round(650 + Math.min(170, (dist / 520) * 140 + Math.random() * 45));
+
+  agentCursorState.phase = 'flight';
+  agentCursorState.flight = {
+    p0,
+    pCtrl: { x: ctrlClamped.x, y: ctrlClamped.y },
+    p1,
+    startTime: now,
+    duration,
+    targetEl,
+  };
+  agentCursorState.tick += 1;
+}
+
+function runAgentCursorFrame(now) {
+  if (!agentCursorState.active || !dom.agentLiveCursor || prefersReducedMotion()) {
+    agentCursorState.rafId = null;
+    return;
+  }
+
+  if (agentCursorState.phase === 'flight' && agentCursorState.flight) {
+    const f = agentCursorState.flight;
+    const u = Math.min(1, Math.max(0, (now - f.startTime) / f.duration));
+    // easeOutCubic
+    const t = 1 - Math.pow(1 - u, 3);
+    const inv = 1 - t;
+
+    const rawX = inv * inv * f.p0.x + 2 * inv * t * f.pCtrl.x + t * t * f.p1.x;
+    const rawY = inv * inv * f.p0.y + 2 * inv * t * f.pCtrl.y + t * t * f.p1.y;
+    const clamped = clampCursorViewportPoint(rawX, rawY);
+
+    agentCursorState.x = clamped.x;
+    agentCursorState.y = clamped.y;
+
+    // Smooth damped pointer velocity tilt (-10deg..+10deg) easing cleanly to 0deg at start/end
+    const tangentX = 2 * inv * (f.pCtrl.x - f.p0.x) + 2 * t * (f.p1.x - f.pCtrl.x);
+    const bell = Math.sin(Math.PI * u);
+    const targetTilt = Math.max(-10, Math.min(10, (tangentX / 260) * 9.5)) * bell;
+    agentCursorState.tiltDeg += (targetTilt - agentCursorState.tiltDeg) * 0.2;
+
+    if (u >= 1) {
+      agentCursorState.phase = 'dwell';
+      agentCursorState.dwellStart = now;
+      agentCursorState.dwellEnd = now + 560 + Math.random() * 320;
+      agentCursorState.dwellAnchor = { x: clamped.x, y: clamped.y };
+      agentCursorState.floatSeed = Math.random() * Math.PI * 2;
+      agentCursorState.clickPressUntil = now + 110;
+
+      const persona = getActiveCursorPersona();
+      spawnCursorClickRipple(clamped.x, clamped.y, persona?.ripple || 'cobalt');
+
+      if (
+        f.targetEl &&
+        f.targetEl.isConnected &&
+        !f.targetEl.classList.contains('hidden') &&
+        !f.targetEl.closest('.hidden')
+      ) {
+        clearAgentCursorMarquee();
+        f.targetEl.classList.add('figma-select-active');
+        f.targetEl.setAttribute('data-figma-tag', persona?.marqueeTag || 'Inspecting');
+        agentCursorState.focusedEl = f.targetEl;
+      }
+      agentCursorState.flight = null;
+    }
+  } else {
+    // Breathing idle micro-float (3–4px organic sin/cos drift while reading/thinking)
+    const elapsedSec = (now - agentCursorState.dwellStart) / 1000;
+    const driftX = Math.sin(elapsedSec * 2.6 + agentCursorState.floatSeed) * 3.4;
+    const driftY = Math.cos(elapsedSec * 2.0 + agentCursorState.floatSeed) * 2.8;
+    const clamped = clampCursorViewportPoint(
+      agentCursorState.dwellAnchor.x + driftX,
+      agentCursorState.dwellAnchor.y + driftY
+    );
+    agentCursorState.x = clamped.x;
+    agentCursorState.y = clamped.y;
+    agentCursorState.tiltDeg += (0 - agentCursorState.tiltDeg) * 0.22;
+
+    if (now >= agentCursorState.dwellEnd) {
+      launchNextCursorFlight(now, false);
+    }
+  }
+
+  dom.agentLiveCursor.style.transform = `translate3d(${agentCursorState.x.toFixed(
+    1
+  )}px, ${agentCursorState.y.toFixed(1)}px, 0)`;
+
+  if (dom.agentCursorArrowWrap) {
+    const isPressed = now < agentCursorState.clickPressUntil;
+    const pressScale = isPressed ? 0.86 : 1;
+    const tilt = Math.abs(agentCursorState.tiltDeg) < 0.08 ? 0 : agentCursorState.tiltDeg;
+    dom.agentCursorArrowWrap.style.transform = `rotate(${tilt.toFixed(2)}deg) scale(${pressScale})`;
+  }
+
+  agentCursorState.rafId = requestAnimationFrame(runAgentCursorFrame);
+}
+
+function startAgentCursor(mode) {
+  stopAgentCursor();
+  if (prefersReducedMotion() || !dom.agentLiveCursor) return;
+
+  agentCursorState.active = true;
+  agentCursorState.mode = mode === 'studio' ? 'studio' : 'pulse';
+  agentCursorState.agentId =
+    agentCursorState.mode === 'pulse' ? PULSE_AGENT_IDS.SCOUT : AGENT_IDS.ARCHITECT;
+  agentCursorState.customActionText = '';
+  agentCursorState.tick = 0;
+  agentCursorState.tiltDeg = 0;
+  agentCursorState.clickPressUntil = 0;
+
+  const startPos = clampCursorViewportPoint(36, 118);
+  agentCursorState.x = startPos.x;
+  agentCursorState.y = startPos.y;
+  agentCursorState.dwellAnchor = { x: startPos.x, y: startPos.y };
+
+  syncCursorPersonaDom();
+  dom.agentLiveCursor.style.transform = `translate3d(${startPos.x}px, ${startPos.y}px, 0)`;
+  dom.agentLiveCursor.classList.add('is-visible');
+
+  requestAnimationFrame((now) => {
+    if (!agentCursorState.active) return;
+    launchNextCursorFlight(now, true);
+    agentCursorState.rafId = requestAnimationFrame(runAgentCursorFrame);
+  });
+}
+
+function updateAgentCursorPersona(mode, agentId) {
+  if (!agentCursorState.active || agentCursorState.mode !== mode) return;
+
+  if (agentCursorState.agentId === agentId) {
+    syncCursorPersonaDom();
+    return;
+  }
+
+  // 260ms 3-Agent Relay Handoff: outgoing cursor glides/scales out, incoming swoops in
+  const myRelayToken = ++agentCursorState.relayToken;
+  if (agentCursorState.relayTimerId !== null) {
+    clearTimeout(agentCursorState.relayTimerId);
+  }
+  if (agentCursorState.relayCleanTimerId !== null) {
+    clearTimeout(agentCursorState.relayCleanTimerId);
+  }
+
+  clearAgentCursorMarquee();
+  if (dom.agentCursorBody) {
+    dom.agentCursorBody.classList.remove('is-relay-in');
+    dom.agentCursorBody.classList.add('is-relay-out');
+  }
+
+  agentCursorState.relayTimerId = window.setTimeout(() => {
+    agentCursorState.relayTimerId = null;
+    if (!agentCursorState.active || myRelayToken !== agentCursorState.relayToken) return;
+
+    agentCursorState.agentId = agentId;
+    agentCursorState.customActionText = '';
+    syncCursorPersonaDom();
+
+    if (dom.agentCursorBody) {
+      dom.agentCursorBody.classList.remove('is-relay-out');
+      dom.agentCursorBody.classList.add('is-relay-in');
+    }
+
+    launchNextCursorFlight(performance.now(), true);
+
+    agentCursorState.relayCleanTimerId = window.setTimeout(() => {
+      agentCursorState.relayCleanTimerId = null;
+      dom.agentCursorBody?.classList.remove('is-relay-in');
+    }, 165);
+  }, 130);
+}
+
 function abortActivePipeline() {
+  stopAgentCursor();
   activeRunToken += 1;
   if (activeAbortController) {
     activeAbortController.abort();
@@ -92,14 +589,12 @@ function abortActivePipeline() {
     state.pulse.isRunning = false;
     if (dom.btnPulseLaunch) dom.btnPulseLaunch.disabled = false;
     if (dom.btnPulseRerun) dom.btnPulseRerun.disabled = false;
-    if (dom.btnPulseNew) dom.btnPulseNew.disabled = false;
     if (dom.pulseLaunchLabel) dom.pulseLaunchLabel.textContent = 'Cek Radar →';
   }
   if (state.studio.isRunning) {
     state.studio.isRunning = false;
     if (dom.btnLaunchPipeline) dom.btnLaunchPipeline.disabled = false;
     if (dom.btnRerunPipeline) dom.btnRerunPipeline.disabled = false;
-    if (dom.btnNewAnalysis) dom.btnNewAnalysis.disabled = false;
     if (dom.launchBtnText) dom.launchBtnText.textContent = 'Jalankan Lab →';
   }
 }
@@ -229,7 +724,92 @@ function isResultsViewActive() {
   return Boolean(dom.viewResults && !dom.viewResults.classList.contains('hidden'));
 }
 
+function syncQuickJumpTabs() {
+  if (!dom.resultsQuickTabs) return;
+  const active = isResultsViewActive();
+  dom.resultsQuickTabs.classList.toggle('hidden', !active);
+  if (!active) return;
+
+  const isPulse = state.appMode === 'pulse';
+  dom.quickTabsRadar?.classList.toggle('hidden', !isPulse);
+  dom.quickTabsLab?.classList.toggle('hidden', isPulse);
+}
+
+function updateActiveQuickTabOnScroll() {
+  if (!isResultsViewActive()) return;
+  const isPulse = state.appMode === 'pulse';
+  const navEl = isPulse ? dom.quickTabsRadar : dom.quickTabsLab;
+  if (!navEl) return;
+
+  const buttons = Array.from(navEl.querySelectorAll('.quick-jump-btn'));
+  let activeId = null;
+  const thresholdY = 190;
+
+  buttons.forEach((btn) => {
+    const targetId = btn.dataset.jumpTarget;
+    const section = targetId ? document.getElementById(targetId) : null;
+    if (!section || section.classList.contains('hidden')) return;
+    const rect = section.getBoundingClientRect();
+    if (rect.top <= thresholdY) {
+      activeId = targetId;
+    }
+  });
+
+  if (!activeId) {
+    const firstVisible = buttons.find((btn) => {
+      const sec = document.getElementById(btn.dataset.jumpTarget || '');
+      return sec && !sec.classList.contains('hidden');
+    });
+    activeId = firstVisible?.dataset.jumpTarget || buttons[0]?.dataset.jumpTarget || null;
+  }
+
+  buttons.forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.jumpTarget === activeId);
+  });
+}
+
+function hideFloatingNextBtn() {
+  dom.floatingNextBtn?.classList.remove('is-visible');
+}
+
+function updateFloatingNextBtn() {
+  if (!dom.floatingNextBtn) return;
+  const isPulse = state.appMode === 'pulse';
+  if (dom.floatingNextLabel) {
+    dom.floatingNextLabel.textContent = isPulse ? 'Tanya Lagi' : 'Analisis Baru';
+  }
+
+  if (!isResultsViewActive()) {
+    hideFloatingNextBtn();
+    return;
+  }
+
+  const isComplete = isPulse
+    ? !state.pulse.isRunning && Boolean(state.pulse.lastReport)
+    : !state.studio.isRunning && Boolean(state.studio.lastReport);
+
+  if (!isComplete || window.scrollY <= 220) {
+    hideFloatingNextBtn();
+    return;
+  }
+
+  const showcaseEl = isPulse ? dom.radarShareShowcase : dom.labShareShowcase;
+  if (showcaseEl && !showcaseEl.classList.contains('hidden')) {
+    const rect = showcaseEl.getBoundingClientRect();
+    const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+    const isShowcaseInViewport = rect.top < vh - 24 && rect.bottom > 64;
+    if (isShowcaseInViewport) {
+      hideFloatingNextBtn();
+      return;
+    }
+  }
+
+  dom.floatingNextBtn.classList.add('is-visible');
+}
+
 function syncReadingProgress() {
+  syncQuickJumpTabs();
+  updateFloatingNextBtn();
   if (!dom.readingProgressTrack || !dom.readingProgressBar) return;
   if (!isResultsViewActive()) {
     dom.readingProgressTrack.classList.remove('is-active');
@@ -242,6 +822,7 @@ function syncReadingProgress() {
   const maxScroll = docEl.scrollHeight - window.innerHeight;
   const ratio = maxScroll > 8 ? Math.min(1, Math.max(0, window.scrollY / maxScroll)) : 0;
   dom.readingProgressBar.style.transform = `scaleX(${ratio.toFixed(4)})`;
+  updateActiveQuickTabOnScroll();
 
   // Scroll failsafe so scrolled-to cards never stay stuck at opacity: 0
   const activeRoot = state.appMode === 'pulse' ? dom.pulseViewResults : dom.viewResults;
@@ -273,23 +854,38 @@ function cacheDom() {
   dom.appModePulse = document.getElementById('app-mode-pulse');
   dom.appModeStudio = document.getElementById('app-mode-studio');
   dom.connectionStatusPill = document.getElementById('connection-status-pill');
-  dom.connectionStatusDot = document.getElementById('connection-status-dot');
+  dom.connectionBeacon = document.getElementById('connection-beacon');
   dom.connectionStatusText = document.getElementById('connection-status-text');
+  dom.liveStatusPopover = document.getElementById('live-status-popover');
+  dom.popoverLatencyBadge = document.getElementById('popover-latency-badge');
+  dom.popoverServerDot = document.getElementById('popover-server-dot');
+  dom.popoverServerText = document.getElementById('popover-server-text');
+  dom.popoverRouteText = document.getElementById('popover-route-text');
+  dom.popoverSearchStatus = document.getElementById('popover-search-status');
+  dom.popoverModelHint = document.getElementById('popover-model-hint');
+  dom.btnPopoverOpenSettings = document.getElementById('btn-popover-open-settings');
   dom.btnExportMd = document.getElementById('btn-export-md');
   dom.btnOpenSettings = document.getElementById('btn-open-settings');
-  dom.activeModelPill = document.getElementById('active-model-pill');
+  dom.settingsActiveModelLabel = document.getElementById('settings-active-model-label');
+  dom.resultsQuickTabs = document.getElementById('results-quick-tabs');
+  dom.quickTabsRadar = document.getElementById('quick-tabs-radar');
+  dom.quickTabsLab = document.getElementById('quick-tabs-lab');
   dom.readingProgressTrack = document.getElementById('reading-progress-track');
   dom.readingProgressBar = document.getElementById('reading-progress-bar');
+  dom.floatingNextBtn = document.getElementById('floating-next-btn');
+  dom.floatingNextLabel = document.getElementById('floating-next-label');
 
   dom.modePulseShell = document.getElementById('mode-pulse-shell');
   dom.modeStudioShell = document.getElementById('mode-studio-shell');
 
-  // Pulse DOM
+  // Radar (Pulse) DOM
   dom.pulseViewEntry = document.getElementById('pulse-view-entry');
   dom.pulseViewResults = document.getElementById('pulse-view-results');
   dom.pulseQuestionInput = document.getElementById('pulse-question-input');
   dom.btnPulseLaunch = document.getElementById('btn-pulse-launch');
   dom.pulseLaunchLabel = document.getElementById('pulse-launch-label');
+  dom.radarCategoryPills = document.getElementById('radar-category-pills');
+  dom.radarTopicsGrid = document.getElementById('radar-topics-grid');
   dom.pulseActiveQuestion = document.getElementById('pulse-active-question');
   dom.btnPulseBack = document.getElementById('btn-pulse-back');
   dom.pulsePipelineBadge = document.getElementById('pulse-pipeline-badge');
@@ -297,8 +893,12 @@ function cacheDom() {
   dom.pulseLogsLabel = document.getElementById('pulse-logs-label');
   dom.pulseLogCount = document.getElementById('pulse-log-count');
   dom.btnPulseRerun = document.getElementById('btn-pulse-rerun');
-  dom.btnPulseNew = document.getElementById('btn-pulse-new');
+  dom.pulseStepperCollapsed = document.getElementById('pulse-stepper-collapsed');
+  dom.pulseStepperToggleText = document.getElementById('pulse-stepper-toggle-text');
+  dom.pulseStepperRows = document.getElementById('pulse-stepper-rows');
   dom.pulseLogsDrawer = document.getElementById('pulse-logs-drawer');
+  dom.pulseDrawerPanelLogs = document.getElementById('pulse-drawer-panel-logs');
+  dom.pulseDrawerPanelJson = document.getElementById('pulse-drawer-panel-json');
   dom.pulseLogStream = document.getElementById('pulse-log-stream');
   dom.pulseErrorBanner = document.getElementById('pulse-error-banner');
   dom.pulseErrorMessage = document.getElementById('pulse-error-message');
@@ -307,14 +907,18 @@ function cacheDom() {
   dom.pulseLoadingHint = document.getElementById('pulse-loading-hint');
 
   dom.pulseSectionVibe = document.getElementById('pulse-section-vibe');
+  dom.pulseLiveWebPill = document.getElementById('pulse-live-web-pill');
   dom.pulseMarketStatus = document.getElementById('pulse-market-status');
   dom.pulseTldrText = document.getElementById('pulse-tldr-text');
+  dom.pulseScorecardGrid = document.getElementById('pulse-scorecard-grid');
   dom.pulseStatsGrid = document.getElementById('pulse-stats-grid');
 
   dom.pulseSectionCharts = document.getElementById('pulse-section-charts');
+  dom.pulseChartPrimaryPill = document.getElementById('pulse-chart-primary-pill');
   dom.pulseChartPrimaryTitle = document.getElementById('pulse-chart-primary-title');
   dom.pulseChartPrimaryCaption = document.getElementById('pulse-chart-primary-caption');
   dom.pulseChartPrimaryCanvas = document.getElementById('pulse-chart-primary');
+  dom.pulseChartSecondaryPill = document.getElementById('pulse-chart-secondary-pill');
   dom.pulseChartSecondaryTitle = document.getElementById('pulse-chart-secondary-title');
   dom.pulseChartSecondaryCaption = document.getElementById('pulse-chart-secondary-caption');
   dom.pulseChartSecondaryCanvas = document.getElementById('pulse-chart-secondary');
@@ -323,14 +927,21 @@ function cacheDom() {
   dom.pulseOpportunitiesList = document.getElementById('pulse-opportunities-list');
   dom.pulseChallengesList = document.getElementById('pulse-challenges-list');
 
-  dom.btnPulseDeepdive = document.getElementById('btn-pulse-deepdive');
+  dom.pulseSectionPlaybook = document.getElementById('pulse-section-playbook');
+  dom.pulsePlaybookGrid = document.getElementById('pulse-playbook-grid');
+  dom.radarShareShowcase = document.getElementById('radar-share-showcase');
+  dom.btnRadarShowcasePng = document.getElementById('btn-radar-showcase-png');
+  dom.radarShowcasePngLabel = document.getElementById('radar-showcase-png-label');
+  dom.btnRadarShowcaseNext = document.getElementById('btn-radar-showcase-next');
+  dom.pulseSectionSources = document.getElementById('pulse-section-sources');
+  dom.btnPulseSourcesToggle = document.getElementById('btn-pulse-sources-toggle');
+  dom.pulseSourcesBadge = document.getElementById('pulse-sources-badge');
+  dom.pulseSourcesTitle = document.getElementById('pulse-sources-title');
+  dom.pulseSourcesChevron = document.getElementById('pulse-sources-chevron');
+  dom.pulseSourcesBody = document.getElementById('pulse-sources-body');
+  dom.pulseSourcesNote = document.getElementById('pulse-sources-note');
+  dom.pulseSourcesList = document.getElementById('pulse-sources-list');
   dom.pulseDeepdiveMeta = document.getElementById('pulse-deepdive-meta');
-  dom.pulseDeepdiveLabel = document.getElementById('pulse-deepdive-label');
-  dom.pulseDeepdiveChevron = document.getElementById('pulse-deepdive-chevron');
-  dom.pulseDeepdiveBody = document.getElementById('pulse-deepdive-body');
-  dom.pulseSegmentTableBody = document.getElementById('pulse-segment-table-body');
-  dom.pulsePlayersList = document.getElementById('pulse-players-list');
-  dom.pulseMethodologyList = document.getElementById('pulse-methodology-list');
   dom.pulseJson1 = document.getElementById('pulse-json-1');
   dom.pulseJson2 = document.getElementById('pulse-json-2');
   dom.pulseJson3 = document.getElementById('pulse-json-3');
@@ -355,12 +966,17 @@ function cacheDom() {
   dom.btnStudioBack = document.getElementById('btn-studio-back');
   dom.activeGoalLabel = document.getElementById('active-goal-label');
   dom.btnRerunPipeline = document.getElementById('btn-rerun-pipeline');
-  dom.btnNewAnalysis = document.getElementById('btn-new-analysis');
   dom.pipelineOverallBadge = document.getElementById('pipeline-overall-badge');
   dom.btnToggleLogs = document.getElementById('btn-toggle-logs');
   dom.toggleLogsLabel = document.getElementById('toggle-logs-label');
   dom.totalLogCount = document.getElementById('total-log-count');
+  dom.studioStepperCollapsed = document.getElementById('studio-stepper-collapsed');
+  dom.studioStepperToggleText = document.getElementById('studio-stepper-toggle-text');
+  dom.studioStepperRows = document.getElementById('studio-stepper-rows');
   dom.agentLogsDrawer = document.getElementById('agent-logs-drawer');
+  dom.studioDrawerPanelLogs = document.getElementById('studio-drawer-panel-logs');
+  dom.studioDrawerPanelSql = document.getElementById('studio-drawer-panel-sql');
+  dom.studioDrawerPanelJson = document.getElementById('studio-drawer-panel-json');
   dom.unifiedLogStream = document.getElementById('unified-log-stream');
   dom.connector12 = document.getElementById('connector-1-2');
   dom.connector23 = document.getElementById('connector-2-3');
@@ -370,6 +986,9 @@ function cacheDom() {
   dom.btnStudioErrorSettings = document.getElementById('btn-studio-error-settings');
   dom.analysisLoadingState = document.getElementById('analysis-loading-state');
   dom.loadingStageHint = document.getElementById('loading-stage-hint');
+  dom.labDataHealthStrip = document.getElementById('lab-data-health-strip');
+  dom.labDataHealthText = document.getElementById('lab-data-health-text');
+  dom.labDataHealthBadge = document.getElementById('lab-data-health-badge');
   dom.sectionVerdict = document.getElementById('section-verdict');
   dom.verdictModeBadge = document.getElementById('verdict-mode-badge');
   dom.executiveSummaryText = document.getElementById('executive-summary-text');
@@ -377,22 +996,34 @@ function cacheDom() {
 
   dom.sectionCharts = document.getElementById('section-charts');
   dom.chartRecommendationNote = document.getElementById('chart-recommendation-note');
+  dom.chartPrimaryPill = document.getElementById('chart-primary-pill');
   dom.chartPrimaryTitle = document.getElementById('chart-primary-title');
   dom.chartPrimarySubtitle = document.getElementById('chart-primary-subtitle');
   dom.chartPrimaryCanvas = document.getElementById('chart-primary');
+  dom.chartSecondaryPill = document.getElementById('chart-secondary-pill');
   dom.chartSecondaryTitle = document.getElementById('chart-secondary-title');
   dom.chartSecondarySubtitle = document.getElementById('chart-secondary-subtitle');
   dom.chartSecondaryCanvas = document.getElementById('chart-secondary');
+  dom.labBreakdownCard = document.getElementById('lab-breakdown-card');
+  dom.labBreakdownTbody = document.getElementById('lab-breakdown-tbody');
 
   dom.sectionInsights = document.getElementById('section-insights');
   dom.insightsList = document.getElementById('insights-list');
 
-  dom.btnToggleWorkbench = document.getElementById('btn-toggle-workbench');
-  dom.workbenchMetaPill = document.getElementById('workbench-meta-pill');
-  dom.workbenchToggleLabel = document.getElementById('workbench-toggle-label');
-  dom.workbenchChevron = document.getElementById('workbench-chevron');
-  dom.workbenchBody = document.getElementById('workbench-body');
+  dom.sectionRecommendations = document.getElementById('section-recommendations');
+  dom.recommendationsList = document.getElementById('recommendations-list');
+  dom.labShareShowcase = document.getElementById('lab-share-showcase');
+  dom.btnLabShowcasePng = document.getElementById('btn-lab-showcase-png');
+  dom.labShowcasePngLabel = document.getElementById('lab-showcase-png-label');
+  dom.btnLabShowcaseNext = document.getElementById('btn-lab-showcase-next');
+  dom.sectionSources = document.getElementById('section-sources');
+  dom.btnStudioSourcesToggle = document.getElementById('btn-studio-sources-toggle');
+  dom.studioSourcesTitle = document.getElementById('studio-sources-title');
+  dom.studioSourcesChevron = document.getElementById('studio-sources-chevron');
+  dom.studioSourcesBody = document.getElementById('studio-sources-body');
+  dom.studioSourcesList = document.getElementById('studio-sources-list');
 
+  dom.workbenchMetaPill = document.getElementById('workbench-meta-pill');
   dom.healthScoreValue = document.getElementById('health-score-value');
   dom.healthScoreBar = document.getElementById('health-score-bar');
   dom.auditSummaryPill = document.getElementById('audit-summary-pill');
@@ -401,15 +1032,10 @@ function cacheDom() {
   dom.analysisSqlOutput = document.getElementById('analysis-sql-output');
   dom.btnCopyCleaningSql = document.getElementById('btn-copy-cleaning-sql');
   dom.btnCopyAnalysisSql = document.getElementById('btn-copy-analysis-sql');
-  dom.dataAuditBody = document.getElementById('data-audit-body');
 
   dom.jsonView1 = document.getElementById('json-view-agent-1');
   dom.jsonView2 = document.getElementById('json-view-agent-2');
   dom.jsonView3 = document.getElementById('json-view-agent-3');
-
-  dom.previewMetaBadge = document.getElementById('preview-meta-badge');
-  dom.previewTableHead = document.getElementById('preview-table-head');
-  dom.previewTableBody = document.getElementById('preview-table-body');
 
   // Settings Modal & Toast
   dom.settingsModal = document.getElementById('settings-modal');
@@ -420,6 +1046,11 @@ function cacheDom() {
   dom.btnCloseSettings = document.getElementById('btn-close-settings');
   dom.btnCancelSettings = document.getElementById('btn-cancel-settings');
   dom.btnClearSettings = document.getElementById('btn-clear-settings');
+  dom.agentLiveCursor = document.getElementById('agent-live-cursor');
+  dom.agentCursorBody = document.getElementById('agent-cursor-body');
+  dom.agentCursorArrowWrap = document.getElementById('agent-cursor-arrow-wrap');
+  dom.agentCursorName = document.getElementById('agent-cursor-name');
+  dom.agentCursorAction = document.getElementById('agent-cursor-action');
   dom.toastContainer = document.getElementById('toast-container');
 }
 
@@ -477,40 +1108,187 @@ async function copyText(text, toastMessage = 'Copied') {
 }
 
 function getRouteBadgeText() {
-  return state.apiKey.trim().length > 0 ? 'Live · Your Key' : 'Live · Free';
+  if (state.telemetry.isOffline) return 'Demo';
+  return state.apiKey.trim().length > 0 ? 'Live · BYOK' : 'Live · Free';
+}
+
+function syncTelemetryUi() {
+  const isOffline = Boolean(state.telemetry.isOffline);
+  const hasKey = state.apiKey.trim().length > 0;
+  const badgeText = getRouteBadgeText();
+
+  if (dom.connectionStatusText) {
+    dom.connectionStatusText.textContent = badgeText;
+  }
+  if (dom.connectionBeacon) {
+    dom.connectionBeacon.dataset.beacon = isOffline ? 'demo' : 'live';
+  }
+  if (dom.connectionStatusPill) {
+    dom.connectionStatusPill.dataset.statusMode = isOffline ? 'demo' : 'live';
+    dom.connectionStatusPill.title = isOffline
+      ? 'Mode Demo (Offline) — Klik untuk detail koneksi'
+      : hasKey
+        ? 'Live · BYOK (API Key Pribadi) — Klik untuk detail telemetri'
+        : 'Live · Free Proxy — Klik untuk detail telemetri';
+  }
+
+  if (dom.popoverServerDot && dom.popoverServerText && dom.popoverLatencyBadge) {
+    if (isOffline) {
+      dom.popoverServerDot.className = 'w-2 h-2 rounded-full bg-amber-400';
+      dom.popoverServerText.textContent = 'Mode Demo (Offline)';
+      dom.popoverLatencyBadge.textContent = 'Offline';
+    } else if (state.telemetry.checked && state.telemetry.ok && state.telemetry.latencyMs !== null) {
+      dom.popoverServerDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+      dom.popoverServerText.textContent = `Server Aktif · ${state.telemetry.latencyMs} ms`;
+      dom.popoverLatencyBadge.textContent = `${state.telemetry.latencyMs} ms`;
+    } else {
+      dom.popoverServerDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+      dom.popoverServerText.textContent = 'Proxy Siap';
+      dom.popoverLatencyBadge.textContent = 'Siap';
+    }
+  }
+
+  if (dom.popoverRouteText) {
+    dom.popoverRouteText.textContent = isOffline
+      ? 'Demo Offline'
+      : hasKey
+        ? 'BYOK · API Key Pribadi'
+        : 'Free Proxy · Tanpa API Key';
+  }
+
+  if (dom.popoverSearchStatus) {
+    if (isOffline) {
+      dom.popoverSearchStatus.textContent = 'Live Web Search: Offline';
+    } else if (state.telemetry.tavilyReady === false) {
+      dom.popoverSearchStatus.textContent = 'Live Web Search: Siap';
+    } else {
+      dom.popoverSearchStatus.textContent = 'Live Web Search: Aktif';
+    }
+  }
+
+  if (dom.popoverModelHint) {
+    dom.popoverModelHint.textContent = state.modelName;
+  }
+}
+
+function positionStatusPopover() {
+  if (!dom.liveStatusPopover || !dom.connectionStatusPill) return;
+  const pillRect = dom.connectionStatusPill.getBoundingClientRect();
+  const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+  const topPx = Math.max(52, Math.round(pillRect.bottom + 8));
+
+  dom.liveStatusPopover.style.top = `${topPx}px`;
+
+  if (vw >= 640) {
+    const popW = 296;
+    const leftPx = Math.max(12, Math.min(vw - popW - 12, Math.round(pillRect.left)));
+    dom.liveStatusPopover.style.left = `${leftPx}px`;
+    dom.liveStatusPopover.style.right = 'auto';
+  } else {
+    dom.liveStatusPopover.style.left = '12px';
+    dom.liveStatusPopover.style.right = '12px';
+  }
+}
+
+function setStatusPopoverOpen(open) {
+  const nextOpen = Boolean(open);
+  state.telemetry.popoverOpen = nextOpen;
+  if (dom.connectionStatusPill) {
+    dom.connectionStatusPill.setAttribute('aria-expanded', String(nextOpen));
+  }
+  if (!dom.liveStatusPopover) return;
+  if (nextOpen) {
+    syncTelemetryUi();
+    positionStatusPopover();
+    dom.liveStatusPopover.classList.remove('hidden');
+  } else {
+    dom.liveStatusPopover.classList.add('hidden');
+  }
+}
+
+async function runProxyHealthCheck() {
+  if (!DEFAULT_PROXY_URL) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    state.telemetry.isOffline = true;
+    syncTelemetryUi();
+    return;
+  }
+
+  state.telemetry.isOffline = false;
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 4000);
+  const startMs = performance.now();
+
+  try {
+    const response = await fetch(DEFAULT_PROXY_URL, {
+      method: 'GET',
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+    const elapsedMs = Math.max(1, Math.round(performance.now() - startMs));
+    let data = null;
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+
+    state.telemetry.checked = true;
+    state.telemetry.ok = response.ok;
+    state.telemetry.latencyMs = response.ok ? elapsedMs : null;
+    if (data && typeof data === 'object') {
+      if (typeof data.geminiReady === 'boolean') {
+        state.telemetry.geminiReady = data.geminiReady;
+      }
+      if (typeof data.tavilyReady === 'boolean') {
+        state.telemetry.tavilyReady = data.tavilyReady;
+      }
+    }
+  } catch {
+    state.telemetry.checked = true;
+    state.telemetry.ok = false;
+    state.telemetry.latencyMs = null;
+  } finally {
+    clearTimeout(timeoutId);
+    syncTelemetryUi();
+  }
 }
 
 function syncNavbarButtons() {
   const isPulse = state.appMode === 'pulse';
 
-  if (isPulse) {
-    dom.appModePulse.className =
-      'px-2.5 py-1 rounded-md text-xs font-bold whitespace-nowrap transition-colors bg-[#111827] text-[#D9F99D]';
-    dom.appModeStudio.className =
-      'px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-colors text-[#4B5563] hover:text-[#111827]';
-  } else {
-    dom.appModeStudio.className =
-      'px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-colors bg-indigo-500 text-white';
-    dom.appModePulse.className =
-      'px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-colors text-zinc-400 hover:text-zinc-200';
+  if (dom.appModePulse && dom.appModeStudio) {
+    if (isPulse) {
+      dom.appModePulse.className =
+        'px-2.5 py-1 rounded-md text-xs font-bold whitespace-nowrap transition-colors bg-[#111827] text-[#D9F99D]';
+      dom.appModeStudio.className =
+        'px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-colors text-[#4B5563] hover:text-[#111827]';
+    } else {
+      dom.appModeStudio.className =
+        'px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-colors bg-indigo-500 text-white';
+      dom.appModePulse.className =
+        'px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-colors text-zinc-400 hover:text-zinc-200';
+    }
   }
 
-  const hasKey = state.apiKey.trim().length > 0;
-  dom.connectionStatusText.textContent = getRouteBadgeText();
-  dom.connectionStatusDot.className = hasKey
-    ? 'w-1.5 h-1.5 rounded-full bg-[#2546F0]'
-    : 'w-1.5 h-1.5 rounded-full bg-emerald-500';
-  dom.connectionStatusPill.title = hasKey
-    ? 'Using your personal Gemini API key (Direct BYOK)'
-    : 'Using Hnfz Analyst free Cloudflare Worker server';
+  syncTelemetryUi();
 
   const activeReport = isPulse ? state.pulse.lastReport : state.studio.lastReport;
-  dom.btnExportMd.disabled = !activeReport;
+  if (dom.btnExportMd) {
+    dom.btnExportMd.disabled = !activeReport;
+  }
 }
 
 function setAppMode(nextMode, { fromPopState = false, initialLoad = false } = {}) {
   const targetMode = nextMode === 'studio' ? 'studio' : 'pulse';
   const modeChanged = state.appMode !== targetMode;
+
+  setStatusPopoverOpen(false);
+  hideFloatingNextBtn();
+
+  if (modeChanged) {
+    stopAgentCursor();
+  }
 
   if (modeChanged && (state.pulse.isRunning || state.studio.isRunning)) {
     const pulseWasRunning = state.pulse.isRunning;
@@ -589,11 +1367,14 @@ function loadSettings() {
 function syncSettingsUi() {
   dom.inputApiKey.value = state.apiKey;
   dom.inputModelName.value = state.modelName;
-  dom.activeModelPill.textContent = state.modelName;
+  if (dom.settingsActiveModelLabel) {
+    dom.settingsActiveModelLabel.textContent = state.modelName;
+  }
   syncNavbarButtons();
 }
 
 function openSettingsModal() {
+  setStatusPopoverOpen(false);
   syncSettingsUi();
   dom.settingsModal.classList.remove('hidden');
   dom.inputApiKey.focus();
@@ -601,6 +1382,32 @@ function openSettingsModal() {
 
 function closeSettingsModal() {
   dom.settingsModal.classList.add('hidden');
+}
+
+function resetToNewQuery(targetMode = state.appMode) {
+  const mode = targetMode === 'studio' ? 'studio' : 'pulse';
+  abortActivePipeline();
+  setStatusPopoverOpen(false);
+  hideFloatingNextBtn();
+  resetShowcasePngButtons();
+
+  if (mode !== state.appMode) {
+    setAppMode(mode);
+  }
+
+  if (mode === 'pulse') {
+    showPulseEntryView({ clearInput: true, focusInput: false });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    requestAnimationFrame(() => {
+      dom.pulseQuestionInput?.focus({ preventScroll: true });
+    });
+  } else {
+    showEntryView({ clearInputs: true });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    requestAnimationFrame(() => {
+      dom.labRawDataInput?.focus({ preventScroll: true });
+    });
+  }
 }
 
 /* =========================================================
@@ -617,34 +1424,417 @@ function destroyPulseCharts() {
   }
 }
 
+function shuffleIndices(indices) {
+  const arr = [...indices];
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function pickNonRepeatingCategoryTopics(category, count = 3) {
+  const topics = Array.isArray(category?.topics) ? category.topics : [];
+  if (topics.length <= count) return topics;
+
+  const catId = category.id;
+  if (!state.pulse.shownTopicIndices[catId]) {
+    state.pulse.shownTopicIndices[catId] = new Set();
+  }
+  const seenSet = state.pulse.shownTopicIndices[catId];
+  const prevShown = new Set(state.pulse.lastDisplayedIndices[catId] || []);
+  const allIndices = topics.map((_, idx) => idx);
+
+  let unseen = allIndices.filter((idx) => !seenSet.has(idx));
+  let chosen = [];
+
+  if (unseen.length >= count) {
+    chosen = shuffleIndices(unseen).slice(0, count);
+  } else {
+    chosen = shuffleIndices(unseen);
+    seenSet.clear();
+    const refillPool = shuffleIndices(
+      allIndices.filter((idx) => !chosen.includes(idx) && !prevShown.has(idx))
+    );
+    const fallbackPool = shuffleIndices(allIndices.filter((idx) => !chosen.includes(idx)));
+    const source = refillPool.length >= count - chosen.length ? refillPool : fallbackPool;
+    chosen = [...chosen, ...source.slice(0, count - chosen.length)];
+  }
+
+  chosen.forEach((idx) => seenSet.add(idx));
+  state.pulse.lastDisplayedIndices[catId] = chosen;
+  return chosen.map((idx) => topics[idx]);
+}
+
+function selectRadarCategory(catId, { initialRender = false } = {}) {
+  const category = RADAR_TOPIC_CATEGORIES[catId] || RADAR_TOPIC_CATEGORIES['ide-bisnis'];
+  if (!category || !dom.radarTopicsGrid) return;
+
+  const isReshuffleActive = !initialRender && state.pulse.activeCategory === category.id;
+  state.pulse.activeCategory = category.id;
+
+  document.querySelectorAll('.radar-cat-pill').forEach((pill) => {
+    const active = pill.dataset.radarCat === category.id;
+    pill.classList.toggle('is-active', active);
+    pill.setAttribute('aria-selected', String(active));
+
+    if (active && isReshuffleActive) {
+      const icon = pill.querySelector('.cat-shuffle-icon');
+      if (icon) {
+        icon.classList.remove('is-spinning');
+        void icon.offsetWidth;
+        icon.classList.add('is-spinning');
+        setTimeout(() => icon.classList.remove('is-spinning'), 440);
+      }
+    }
+  });
+
+  const pickedTopics = pickNonRepeatingCategoryTopics(category, 3);
+
+  dom.radarTopicsGrid.innerHTML = pickedTopics
+    .map((item, idx) => {
+      const animCls = initialRender ? `hero-seq-card-${idx + 1}` : 'topic-swap-fade';
+      return `
+      <button
+        type="button"
+        data-pulse-prompt="${escapeHtml(item.prompt)}"
+        class="${animCls} pulse-prompt-chip bento-flat bento-interactive rounded-xl p-3.5 text-left cursor-pointer"
+      >
+        <span class="inline-block text-[10px] font-mono font-bold px-2 py-0.5 rounded ${
+          item.badgeBg || 'bg-[#D9F99D]'
+        } border border-[#111827] text-[#111827] mb-2">
+          ${escapeHtml(item.badge)}
+        </span>
+        <p class="text-xs sm:text-[13px] font-semibold text-[#111827] leading-snug">
+          ${escapeHtml(item.prompt)}
+        </p>
+      </button>`;
+    })
+    .join('');
+}
+
+function setPulseSourcesOpen(open) {
+  state.pulse.sourcesOpen = Boolean(open);
+  if (dom.pulseSourcesBody) {
+    dom.pulseSourcesBody.classList.toggle('hidden', !state.pulse.sourcesOpen);
+  }
+  if (dom.btnPulseSourcesToggle) {
+    dom.btnPulseSourcesToggle.setAttribute('aria-expanded', String(state.pulse.sourcesOpen));
+  }
+  if (dom.pulseSourcesChevron) {
+    dom.pulseSourcesChevron.innerHTML = state.pulse.sourcesOpen
+      ? 'Tutup detail &#9652;'
+      : 'Lihat detail &#9662;';
+  }
+  scheduleReadingProgressSync();
+}
+
+function formatPublishedDatePill(rawDate) {
+  const trimmed = String(rawDate || '').trim();
+  if (!trimmed) return '';
+  const parsed = new Date(trimmed);
+  if (!Number.isNaN(parsed.getTime())) {
+    try {
+      return parsed.toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      });
+    } catch {
+      return trimmed.slice(0, 10);
+    }
+  }
+  return trimmed.slice(0, 16);
+}
+
+function getSanitizedRadarWebSources(rawWebSources) {
+  if (!Array.isArray(rawWebSources)) return [];
+  const list = [];
+  rawWebSources.forEach((ws, idx) => {
+    const safeUrl = sanitizeExternalUrl(ws?.url);
+    if (!safeUrl) return;
+    let domain = String(ws?.domain || '')
+      .trim()
+      .replace(/^https?:\/\//i, '')
+      .replace(/^www\./i, '')
+      .split('/')[0];
+    if (!domain) {
+      try {
+        domain = new URL(safeUrl).hostname.replace(/^www\./i, '');
+      } catch {
+        domain = 'web';
+      }
+    }
+    const canonicalId = normalizeSourceId(ws?.id) || `S${idx + 1}`;
+    const safeFavicon =
+      sanitizeExternalUrl(ws?.favicon) ||
+      `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=32`;
+    list.push({
+      id: canonicalId,
+      title: String(ws?.title || domain).trim(),
+      url: safeUrl,
+      domain: domain.toLowerCase(),
+      snippet: String(ws?.snippet || '').trim(),
+      published_date: formatPublishedDatePill(ws?.published_date || ws?.publishedDate),
+      favicon: safeFavicon,
+    });
+  });
+  return list;
+}
+
+function renderPulseSources(strategist, scout = null) {
+  if (!dom.pulseSectionSources || !dom.pulseSourcesList) return;
+
+  const verifiedWebSources = getSanitizedRadarWebSources(scout?.webSources);
+  const rawSources = Array.isArray(strategist?.sources) ? strategist.sources : [];
+
+  // CASE A: Live Web Grounded — Render Verified Clickable Website Source Cards
+  if (verifiedWebSources.length > 0) {
+    if (dom.pulseSourcesBadge) {
+      dom.pulseSourcesBadge.textContent = 'LIVE WEB';
+      dom.pulseSourcesBadge.classList.add('is-live-web');
+    }
+    if (dom.pulseSourcesTitle) {
+      dom.pulseSourcesTitle.textContent = `Sumber Web Live (${verifiedWebSources.length} situs terverifikasi)`;
+    }
+    if (dom.pulseSourcesNote) {
+      dom.pulseSourcesNote.textContent =
+        'Tautan situs di bawah terverifikasi langsung dari pencarian web real-time dan dipetakan ke angka pada laporan ini.';
+    }
+
+    const validIds = new Set(verifiedWebSources.map((ws) => ws.id));
+    const mappedBySourceId = new Map();
+    verifiedWebSources.forEach((ws) => mappedBySourceId.set(ws.id, []));
+
+    rawSources.slice(0, 8).forEach((src, idx) => {
+      const label = String(src?.metric_label || src?.label || '').trim();
+      const val = String(src?.metric_value || src?.value || '').trim();
+      const detail = String(src?.source_detail || src?.detail || '').trim();
+      if (!label && !detail) return;
+
+      const normId = normalizeSourceId(src?.source_id || src?.sourceId || src?.id);
+      const targetId = validIds.has(normId)
+        ? normId
+        : verifiedWebSources[idx % verifiedWebSources.length]?.id;
+      if (targetId && mappedBySourceId.has(targetId)) {
+        mappedBySourceId.get(targetId).push({
+          metric_label: label || 'Temuan Terkait',
+          metric_value: val || '',
+          source_detail: detail,
+        });
+      }
+    });
+
+    // IMPORTANT: Zero .scroll-reveal / .reveal-item inside accordion body so opening is instant opacity: 1
+    dom.pulseSourcesList.innerHTML = verifiedWebSources
+      .map((ws) => {
+        const mappedItems = mappedBySourceId.get(ws.id) || [];
+        const monogram = (ws.domain[0] || 'W').toUpperCase();
+        const snippetPreview =
+          ws.snippet ||
+          mappedItems[0]?.source_detail ||
+          'Sumber referensi pasar terverifikasi untuk analisis topik ini.';
+
+        const pillsHtml =
+          mappedItems.length > 0
+            ? mappedItems
+                .map(
+                  (m) => `
+                <span class="web-source-mapped-pill font-mono text-[10px] font-bold px-2 py-0.5 rounded tabular-nums">
+                  ${escapeHtml(m.metric_label)}${m.metric_value ? ` &middot; ${escapeHtml(m.metric_value)}` : ''}
+                </span>`
+                )
+                .join('')
+            : `<span class="web-source-context-pill font-mono text-[10px] font-semibold px-2 py-0.5 rounded">
+                Konteks Riset
+              </span>`;
+
+        return `
+        <article class="web-source-card px-4 sm:px-5 py-3.5 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="inline-flex items-center gap-2 min-w-0">
+              <img
+                src="${escapeHtml(ws.favicon)}"
+                alt=""
+                loading="lazy"
+                referrerpolicy="no-referrer"
+                data-favicon-img
+                class="web-source-favicon"
+              />
+              <span data-favicon-fallback class="web-source-monogram hidden" aria-hidden="true">${escapeHtml(
+                monogram
+              )}</span>
+              <span class="font-mono text-xs font-bold text-[#111827] truncate">${escapeHtml(
+                ws.domain
+              )}</span>
+              ${
+                ws.published_date
+                  ? `<span class="font-mono text-[10px] px-2 py-0.5 rounded bg-[#EEF2F8] border border-[#111827]/20 text-[#4B5563] tabular-nums shrink-0">${escapeHtml(
+                      ws.published_date
+                    )}</span>`
+                  : ''
+              }
+            </div>
+            <span class="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-[#D9F99D] border border-[#111827] text-[#111827] shrink-0">
+              ${escapeHtml(ws.id)}
+            </span>
+          </div>
+
+          <div>
+            <a
+              href="${escapeHtml(ws.url)}"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="web-source-link text-xs sm:text-sm font-bold leading-snug inline-flex items-baseline gap-1"
+            >
+              <span>${escapeHtml(ws.title)}</span>
+              <span class="font-mono text-xs text-[#2546F0] shrink-0" aria-hidden="true">&#8599;</span>
+            </a>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5">
+            ${pillsHtml}
+          </div>
+
+          <p class="web-source-snippet text-xs leading-relaxed">
+            ${escapeHtml(snippetPreview)}
+          </p>
+        </article>`;
+      })
+      .join('');
+
+    // Attach clean favicon fallback handlers without inline JS attributes
+    dom.pulseSourcesList.querySelectorAll('img[data-favicon-img]').forEach((imgEl) => {
+      const fallbackEl = imgEl.nextElementSibling;
+      const swapToMonogram = () => {
+        imgEl.classList.add('hidden');
+        fallbackEl?.classList.remove('hidden');
+      };
+      imgEl.addEventListener('error', swapToMonogram, { once: true });
+      if (imgEl.complete && imgEl.naturalWidth === 0) {
+        swapToMonogram();
+      }
+    });
+
+    setPulseSourcesOpen(false);
+    dom.pulseSectionSources.classList.remove('hidden');
+    return;
+  }
+
+  // CASE B: Fallback / Offline Benchmark Sources
+  if (dom.pulseSourcesBadge) {
+    dom.pulseSourcesBadge.textContent = 'Transparansi Data';
+    dom.pulseSourcesBadge.classList.remove('is-live-web');
+  }
+  if (dom.pulseSourcesNote) {
+    dom.pulseSourcesNote.textContent =
+      'Rincian patokan industri dan estimasi struktur pasar yang dipakai agen untuk menyusun angka di atas (tanpa tautan rekayasa).';
+  }
+
+  let sources = rawSources
+    .slice(0, 6)
+    .map((src, idx) => ({
+      metric_label: String(src?.metric_label || src?.label || `Acuan ${idx + 1}`).trim(),
+      metric_value: String(src?.metric_value || src?.value || '—').trim(),
+      source_detail: String(
+        src?.source_detail ||
+          src?.detail ||
+          'Estimasi struktur harga dan pola permintaan pasar di Indonesia.'
+      ).trim(),
+      basis_type: /benchmark|pasar|industri/i.test(String(src?.basis_type || ''))
+        ? 'Benchmark Pasar'
+        : 'Estimasi AI',
+    }))
+    .filter((s) => s.metric_label && s.source_detail);
+
+  if (sources.length === 0) {
+    (strategist?.heroStats || []).slice(0, 3).forEach((st, idx) => {
+      sources.push({
+        metric_label: st.label || `Indikator ${idx + 1}`,
+        metric_value: st.value || '—',
+        source_detail:
+          idx === 0
+            ? 'Rentang patokan harga dan perputaran transaksi umum pelaku usaha di kategori ini.'
+            : 'Sintesis pola permintaan konsumen dan struktur biaya rata-rata industri.',
+        basis_type: idx === 0 ? 'Benchmark Pasar' : 'Estimasi AI',
+      });
+    });
+    if (scout?.segments?.[0]) {
+      const seg = scout.segments[0];
+      sources.push({
+        metric_label: `Segmen ${seg.segment}`,
+        metric_value: `${seg.sharePct}% porsi · ${seg.priceRange}`,
+        source_detail: `Pemetaan rentang harga pasar untuk segmen pembeli ${seg.targetBuyer}.`,
+        basis_type: 'Benchmark Pasar',
+      });
+    }
+  }
+
+  if (dom.pulseSourcesTitle) {
+    dom.pulseSourcesTitle.textContent = `Sumber & Basis Data (${sources.length} acuan)`;
+  }
+
+  dom.pulseSourcesList.innerHTML = sources
+    .map((src) => {
+      const basisCls =
+        src.basis_type === 'Benchmark Pasar' ? 'source-basis-benchmark' : 'source-basis-estimate';
+      return `
+      <div class="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div class="space-y-1 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="source-metric-pill font-mono text-[11px] font-bold px-2 py-0.5 rounded tabular-nums">
+              ${escapeHtml(src.metric_label)} &middot; ${escapeHtml(src.metric_value)}
+            </span>
+          </div>
+          <p class="source-detail-text text-xs leading-relaxed">${escapeHtml(src.source_detail)}</p>
+        </div>
+        <span class="${basisCls} font-mono text-[10px] font-bold px-2.5 py-0.5 rounded-full shrink-0 self-start sm:self-center">
+          ${escapeHtml(src.basis_type)}
+        </span>
+      </div>`;
+    })
+    .join('');
+
+  setPulseSourcesOpen(false);
+  dom.pulseSectionSources.classList.remove('hidden');
+}
+
 function setPulseLogsOpen(open) {
   state.pulse.logsOpen = open;
   dom.pulseLogsDrawer.classList.toggle('hidden', !open);
   dom.btnPulseLogs.setAttribute('aria-expanded', String(open));
   dom.pulseLogsLabel.textContent = open ? 'Tutup Log' : 'Log Agen';
+  scheduleReadingProgressSync();
 }
 
-function setPulseDeepDiveOpen(open) {
-  state.pulse.deepDiveOpen = open;
-  dom.pulseDeepdiveBody.classList.toggle('hidden', !open);
-  dom.btnPulseDeepdive.setAttribute('aria-expanded', String(open));
-  dom.pulseDeepdiveLabel.textContent = open ? 'Tutup Detail' : 'Buka Detail';
-  dom.pulseDeepdiveChevron.style.transform = open ? 'rotate(180deg)' : 'rotate(0deg)';
-}
+function switchPulseDrawerTab(tabId) {
+  state.pulse.drawerTab = tabId === 'json' ? 'json' : 'logs';
+  const showJson = state.pulse.drawerTab === 'json';
+  dom.pulseDrawerPanelLogs?.classList.toggle('hidden', showJson);
+  dom.pulseDrawerPanelJson?.classList.toggle('hidden', !showJson);
 
-function switchPulseDeepDiveTab(tabId) {
-  state.pulse.activeTab = tabId;
-  document.querySelectorAll('.pulse-dd-tab').forEach((btn) => {
-    const active = btn.dataset.pulseTab === tabId;
-    btn.setAttribute('aria-selected', String(active));
+  document.querySelectorAll('.pulse-drawer-tab').forEach((btn) => {
+    const active = btn.dataset.pulseDrawerTab === state.pulse.drawerTab;
     btn.className = active
-      ? 'pulse-dd-tab py-3 text-xs font-bold whitespace-nowrap border-b-2 border-[#2546F0] text-[#111827]'
-      : 'pulse-dd-tab py-3 text-xs font-semibold whitespace-nowrap border-b-2 border-transparent text-[#4B5563] hover:text-[#111827]';
+      ? 'pulse-drawer-tab px-2.5 py-1 rounded-md text-[11px] font-mono font-bold bg-[#2546F0] text-white cursor-pointer'
+      : 'pulse-drawer-tab px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold text-slate-400 hover:text-white cursor-pointer';
   });
+}
 
-  document.querySelectorAll('.pulse-dd-panel').forEach((panel) => {
-    panel.classList.toggle('hidden', panel.id !== `pulse-dd-${tabId}`);
-  });
+function syncPulseStepperCollapseUi() {
+  if (!dom.pulseStepperCollapsed || !dom.pulseStepperRows) return;
+  if (!state.pulse.stepperCompleted) {
+    dom.pulseStepperCollapsed.classList.add('hidden');
+    dom.pulseStepperRows.classList.remove('hidden');
+    return;
+  }
+  dom.pulseStepperCollapsed.classList.remove('hidden');
+  dom.pulseStepperRows.classList.toggle('hidden', !state.pulse.stepperDetailsExpanded);
+  if (dom.pulseStepperToggleText) {
+    dom.pulseStepperToggleText.innerHTML = state.pulse.stepperDetailsExpanded
+      ? 'Tutup Detail &#9652;'
+      : 'Lihat Detail &#9662;';
+  }
 }
 
 function setPulseAgentStatus(agentId, status) {
@@ -655,13 +1845,17 @@ function setPulseAgentStatus(agentId, status) {
     if (badge) badge.textContent = status;
   }
 
+  if (status === AGENT_STATUS.THINKING || status === AGENT_STATUS.HANDING_OFF) {
+    updateAgentCursorPersona('pulse', agentId);
+  }
+
   if (status === AGENT_STATUS.THINKING) {
     if (agentId === PULSE_AGENT_IDS.SCOUT) {
       dom.pulseLoadingHint.textContent = 'Trend Scout lagi memetakan segmen dan pemain utamanya...';
     } else if (agentId === PULSE_AGENT_IDS.STRATEGIST) {
-      dom.pulseLoadingHint.textContent = 'Vibe Strategist lagi merangkum TL;DR dan peluang utama...';
+      dom.pulseLoadingHint.textContent = 'Vibe Strategist lagi menghitung skor, peluang, dan acuan pasar...';
     } else if (agentId === PULSE_AGENT_IDS.STORYTELLER) {
-      dom.pulseLoadingHint.textContent = 'Visual Storyteller lagi meracik grafik perbandingan...';
+      dom.pulseLoadingHint.textContent = 'Visual Storyteller lagi merakit grafik & kartu ringkasan...';
     }
   } else if (status === AGENT_STATUS.ERROR) {
     setPulseLogsOpen(true);
@@ -686,6 +1880,9 @@ function showPulseErrorBanner(err) {
 
 function resetPulseStepper() {
   Object.values(PULSE_AGENT_IDS).forEach((id) => setPulseAgentStatus(id, AGENT_STATUS.IDLE));
+  state.pulse.stepperCompleted = false;
+  state.pulse.stepperDetailsExpanded = false;
+  syncPulseStepperCollapseUi();
   state.pulse.logCount = 0;
   dom.pulseLogCount.textContent = '(0)';
   dom.pulseLogStream.innerHTML = '';
@@ -697,6 +1894,7 @@ function resetPulseStepper() {
   dom.pulseJson1.textContent = '// Pending';
   dom.pulseJson2.textContent = '// Pending';
   dom.pulseJson3.textContent = '// Pending';
+  if (dom.pulseDeepdiveMeta) dom.pulseDeepdiveMeta.textContent = '';
   hidePulseErrorBanner();
   setPulseBadge('READY');
 }
@@ -729,11 +1927,26 @@ function appendPulseLog(agentId, level, message) {
   dom.pulseLogCount.textContent = `(${state.pulse.logCount})`;
 }
 
-function showPulseEntryView({ syncHistory = true, skipTransition = false } = {}) {
+function showPulseEntryView({
+  syncHistory = true,
+  skipTransition = false,
+  clearInput = false,
+  focusInput = false,
+} = {}) {
   const wasInResults = !dom.pulseViewResults.classList.contains('hidden');
   abortActivePipeline();
+  hideFloatingNextBtn();
   destroyPulseCharts();
   state.pulse.lastReport = null;
+  dom.radarShareShowcase?.classList.add('hidden');
+  resetShowcasePngButtons();
+  if (clearInput) {
+    state.pulse.lastQuestion = '';
+    if (dom.pulseQuestionInput) {
+      dom.pulseQuestionInput.value = '';
+      dom.pulseQuestionInput.style.height = '';
+    }
+  }
   syncNavbarButtons();
   dom.pulseViewResults.classList.add('hidden');
   dom.pulseViewEntry.classList.remove('hidden');
@@ -741,10 +1954,14 @@ function showPulseEntryView({ syncHistory = true, skipTransition = false } = {})
     triggerViewCrossfade(dom.pulseViewEntry);
   }
   resetPulseStepper();
-  setPulseDeepDiveOpen(false);
+  setPulseLogsOpen(false);
+  switchPulseDrawerTab('logs');
   syncReadingProgress();
   if (syncHistory) {
     syncBackToEntryHistory('pulse');
+  }
+  if (focusInput && dom.pulseQuestionInput) {
+    requestAnimationFrame(() => dom.pulseQuestionInput.focus());
   }
 }
 
@@ -756,11 +1973,18 @@ function showPulseResultsView(question, { pushHistory = true } = {}) {
   dom.pulseActiveQuestion.textContent = question;
   hidePulseErrorBanner();
   dom.pulseLoadingState.classList.remove('hidden');
+  dom.pulseLiveWebPill?.classList.add('hidden');
   dom.pulseSectionVibe.classList.add('hidden');
   dom.pulseSectionCharts.classList.add('hidden');
   dom.pulseSectionReality.classList.add('hidden');
-  setPulseDeepDiveOpen(false);
+  dom.pulseSectionPlaybook?.classList.add('hidden');
+  dom.radarShareShowcase?.classList.add('hidden');
+  dom.pulseSectionSources?.classList.add('hidden');
+  resetShowcasePngButtons();
+  hideFloatingNextBtn();
+  setPulseSourcesOpen(false);
   setPulseLogsOpen(false);
+  switchPulseDrawerTab('logs');
   observeReveals(dom.pulseViewResults);
   syncReadingProgress();
   if (pushHistory) {
@@ -772,33 +1996,59 @@ function showPulseResultsView(question, { pushHistory = true } = {}) {
 function renderPulseScoutSection(scout) {
   state.pulse.agentPayloads[PULSE_AGENT_IDS.SCOUT] = scout;
   dom.pulseJson1.textContent = JSON.stringify(scout, null, 2);
+  if (dom.pulseDeepdiveMeta) {
+    const webPart =
+      Array.isArray(scout?.webSources) && scout.webSources.length > 0
+        ? ` · ${scout.webSources.length} Situs Live`
+        : '';
+    dom.pulseDeepdiveMeta.textContent = `${scout.segments.length} Segmen · ${scout.keyPlayers.length} Pemain Utama${webPart}`;
+  }
+}
 
-  dom.pulseDeepdiveMeta.textContent = `${scout.segments.length} Segmen · ${scout.keyPlayers.length} Pemain · Agent JSON`;
+function getScorecardMeterColors(key, score) {
+  if (key === 'competition') {
+    if (score >= 75) return { bar: '#F43F5E', badge: 'bg-[#FFE4E6] text-[#BE123C] border-[#111827]' };
+    if (score >= 50) return { bar: '#2546F0', badge: 'bg-[#E0F2FE] text-[#111827] border-[#111827]' };
+    return { bar: '#0D9488', badge: 'bg-[#D9F99D] text-[#111827] border-[#111827]' };
+  }
+  if (score >= 75) return { bar: '#2546F0', badge: 'bg-[#D9F99D] text-[#111827] border-[#111827]' };
+  if (score >= 50) return { bar: '#0D9488', badge: 'bg-[#E0F2FE] text-[#111827] border-[#111827]' };
+  return { bar: '#F43F5E', badge: 'bg-[#FFE4E6] text-[#BE123C] border-[#111827]' };
+}
 
-  dom.pulseSegmentTableBody.innerHTML = (scout.segments || [])
-    .map(
-      (s) => `
-      <tr class="hover:bg-[#F4F7FB]">
-        <td class="px-4 py-2.5 font-semibold text-[#111827]">${escapeHtml(s.segment)}</td>
-        <td class="px-4 py-2.5 font-mono tabular-nums text-[#4B5563]">${escapeHtml(s.priceRange)}</td>
-        <td class="px-4 py-2.5 text-[#4B5563]">${escapeHtml(s.targetBuyer)}</td>
-        <td class="px-4 py-2.5 font-medium text-[#111827]">${escapeHtml(s.trend)}</td>
-        <td class="px-4 py-2.5 text-right font-mono font-bold tabular-nums">${escapeHtml(s.sharePct)}%</td>
-      </tr>`
-    )
-    .join('');
+function renderPulseScorecard(scorecard = {}) {
+  if (!dom.pulseScorecardGrid) return;
+  const items = [
+    { key: 'momentum', label: 'Momentum Tren', data: scorecard.momentum },
+    { key: 'competition', label: 'Tingkat Persaingan', data: scorecard.competition },
+    { key: 'margin', label: 'Potensi Margin', data: scorecard.margin },
+    { key: 'longevity', label: 'Ketahanan Tren', data: scorecard.longevity },
+  ];
 
-  dom.pulsePlayersList.innerHTML = (scout.keyPlayers || [])
-    .map(
-      (player) =>
-        `<span class="px-2.5 py-1 rounded-lg bg-[#EEF2F8] border border-[#111827] text-xs font-semibold text-[#111827]">${escapeHtml(
-          player
-        )}</span>`
-    )
-    .join('');
-
-  dom.pulseMethodologyList.innerHTML = (scout.methodologyNotes || [])
-    .map((note) => `<li>${escapeHtml(note)}</li>`)
+  dom.pulseScorecardGrid.innerHTML = items
+    .map(({ key, label, data }) => {
+      const safeScore = Number.isFinite(Number(data?.score))
+        ? Math.max(0, Math.min(100, Math.round(Number(data.score))))
+        : 72;
+      const statusText = String(data?.status || 'Aktif').trim();
+      const colors = getScorecardMeterColors(key, safeScore);
+      return `
+      <div class="rounded-xl p-3.5 bg-[#F4F7FB] border-[1.5px] border-[#111827] space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-[#111827] truncate">${escapeHtml(label)}</span>
+          <span class="font-mono text-xs font-bold px-2 py-0.5 rounded-md border tabular-nums shrink-0 ${colors.badge}">
+            ${safeScore}/100
+          </span>
+        </div>
+        <div class="score-meter-track">
+          <div class="score-meter-fill" style="width: ${safeScore}%; background-color: ${colors.bar};"></div>
+        </div>
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="text-[#4B5563]">Status</span>
+          <span class="font-mono font-bold text-[#111827] truncate">${escapeHtml(statusText)}</span>
+        </div>
+      </div>`;
+    })
     .join('');
 }
 
@@ -806,8 +2056,20 @@ function renderPulseStrategistSection(strategist) {
   state.pulse.agentPayloads[PULSE_AGENT_IDS.STRATEGIST] = strategist;
   dom.pulseJson2.textContent = JSON.stringify(strategist, null, 2);
 
-  dom.pulseMarketStatus.textContent = strategist.marketStatusBadge || 'Active Market';
+  const scoutPayload = state.pulse.agentPayloads[PULSE_AGENT_IDS.SCOUT];
+  const verifiedWebCount = getSanitizedRadarWebSources(scoutPayload?.webSources).length;
+  if (dom.pulseLiveWebPill) {
+    if (verifiedWebCount > 0) {
+      dom.pulseLiveWebPill.textContent = `🌐 Live Web · ${verifiedWebCount} situs`;
+      dom.pulseLiveWebPill.classList.remove('hidden');
+    } else {
+      dom.pulseLiveWebPill.classList.add('hidden');
+    }
+  }
+
+  dom.pulseMarketStatus.textContent = strategist.marketStatusBadge || 'Pasar Aktif';
   dom.pulseTldrText.textContent = strategist.tldrVerdict || '';
+  renderPulseScorecard(strategist.scorecard);
 
   const tileAccents = ['bg-white', 'bg-[#D9F99D]/65', 'bg-[#E0F2FE]/70', 'bg-white'];
   const trendChip = {
@@ -844,12 +2106,12 @@ function renderPulseStrategistSection(strategist) {
     (items || [])
       .map(
         (item) => `
-        <div class="p-4 sm:p-5 space-y-1.5">
+        <div class="p-4 sm:p-5 space-y-1">
           <h3 class="text-sm font-bold text-[#111827]">${escapeHtml(item.title)}</h3>
           <p class="text-xs text-[#4B5563] leading-relaxed">${escapeHtml(item.detail)}</p>
           ${
             item.whyItMatters
-              ? `<p class="text-[11px] font-medium text-[#4B5563] pt-0.5"><strong class="text-[#111827]">Kenapa ini ngaruh:</strong> ${escapeHtml(
+              ? `<p class="text-[11px] font-medium text-[#4B5563] pt-0.5"><strong class="text-[#111827]">Dampak:</strong> ${escapeHtml(
                   item.whyItMatters
                 )}</p>`
               : ''
@@ -861,25 +2123,61 @@ function renderPulseStrategistSection(strategist) {
   dom.pulseOpportunitiesList.innerHTML = renderRealityRows(strategist.opportunities);
   dom.pulseChallengesList.innerHTML = renderRealityRows(strategist.challenges);
 
+  if (dom.pulsePlaybookGrid) {
+    dom.pulsePlaybookGrid.innerHTML = (strategist.playbook || [])
+      .map((step, idx) => {
+        const delayMs = idx * 70;
+        const stepBadgeBg = idx === 0 ? 'bg-[#D9F99D]' : idx === 1 ? 'bg-[#E0F2FE]' : 'bg-[#CCFBF1]';
+        return `
+        <article data-scroll-reveal style="--reveal-delay: ${delayMs}ms" class="scroll-reveal bento-card rounded-2xl p-4 sm:p-5 bg-white flex flex-col justify-between gap-3">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-mono text-[10px] font-bold px-2 py-0.5 rounded border border-[#111827] ${stepBadgeBg} text-[#111827]">
+                0${idx + 1} &middot; ${escapeHtml(step.target || 'Eksekusi')}
+              </span>
+            </div>
+            <h3 class="pulse-heading text-sm font-bold text-[#111827] leading-snug">
+              ${escapeHtml(step.stepTitle)}
+            </h3>
+            <p class="text-xs text-[#4B5563] leading-relaxed">
+              ${escapeHtml(step.action)}
+            </p>
+          </div>
+        </article>`;
+      })
+      .join('');
+  }
+
   dom.pulseLoadingState.classList.add('hidden');
   dom.pulseSectionVibe.classList.remove('hidden');
   dom.pulseSectionReality.classList.remove('hidden');
+  dom.pulseSectionPlaybook?.classList.remove('hidden');
+  renderPulseSources(strategist, state.pulse.agentPayloads[PULSE_AGENT_IDS.SCOUT]);
   observeReveals(dom.pulseViewResults);
   scheduleReadingProgressSync();
 }
 
-function renderPulseChartPayload(slotKey, canvasEl, titleEl, captionEl, chartSpec) {
+function renderPulseChartPayload(slotKey, canvasEl, pillEl, titleEl, captionEl, chartSpec) {
   if (!chartSpec || !window.Chart) return;
 
-  const chartType = chartSpec.type || 'line';
-  titleEl.textContent = chartSpec.title || 'Visual Chart';
+  const isHorizontalBar =
+    chartSpec.chart_type === 'horizontal_bar' ||
+    (chartSpec.type && chartSpec.type !== 'line');
+  const chartJsType = isHorizontalBar ? 'bar' : 'line';
+
+  titleEl.textContent = chartSpec.insight_headline || chartSpec.title || 'Grafik Pasar';
   captionEl.textContent = chartSpec.caption || chartSpec.quickRead || '';
+  if (pillEl) {
+    const pillText = chartSpec.takeaway_pill || (isHorizontalBar ? 'Perbandingan' : 'Tren Waktu');
+    pillEl.textContent = pillText;
+    pillEl.classList.toggle('hidden', !pillText);
+  }
 
   const labels = chartSpec.labels || [];
   const rawSeries =
     Array.isArray(chartSpec.datasets) && chartSpec.datasets.length > 0
       ? chartSpec.datasets
-      : [{ label: chartSpec.datasetLabel || 'Value', data: chartSpec.data || [] }];
+      : [{ label: chartSpec.datasetLabel || 'Nilai', data: chartSpec.data || [] }];
 
   const ctx = canvasEl.getContext('2d');
   const isMultiSeries = rawSeries.length > 1;
@@ -887,7 +2185,7 @@ function renderPulseChartPayload(slotKey, canvasEl, titleEl, captionEl, chartSpe
   const datasets = rawSeries.map((series, idx) => {
     const values = series.data || [];
 
-    if (chartType === 'line') {
+    if (!isHorizontalBar) {
       const style = PULSE_LINE_STYLES[idx % PULSE_LINE_STYLES.length];
       let bg = 'transparent';
       if (idx === 0) {
@@ -898,7 +2196,7 @@ function renderPulseChartPayload(slotKey, canvasEl, titleEl, captionEl, chartSpe
       }
 
       return {
-        label: series.label || `Series ${idx + 1}`,
+        label: series.label || `Seri ${idx + 1}`,
         data: values,
         borderColor: style.border,
         backgroundColor: bg,
@@ -915,58 +2213,43 @@ function renderPulseChartPayload(slotKey, canvasEl, titleEl, captionEl, chartSpe
       };
     }
 
-    if (chartType === 'doughnut') {
-      return {
-        label: series.label || 'Share',
-        data: values,
-        backgroundColor: labels.map((_, i) => PULSE_PALETTE[i % PULSE_PALETTE.length]),
-        borderColor: '#111827',
-        borderWidth: 1.5,
-        hoverOffset: 6,
-      };
-    }
-
     const barColor = isMultiSeries
       ? PULSE_PALETTE[idx % PULSE_PALETTE.length]
       : labels.map((_, i) => PULSE_PALETTE[i % PULSE_PALETTE.length]);
 
     return {
-      label: series.label || `Series ${idx + 1}`,
+      label: series.label || `Seri ${idx + 1}`,
       data: values,
       backgroundColor: barColor,
       borderColor: '#111827',
       borderWidth: 1.5,
       borderRadius: 6,
-      maxBarThickness: 46,
+      maxBarThickness: 32,
     };
   });
-
-  const showLegend = chartType === 'doughnut' || isMultiSeries;
 
   const options = {
     responsive: true,
     maintainAspectRatio: false,
-    interaction:
-      chartType === 'doughnut'
-        ? { mode: 'nearest', intersect: true }
-        : { mode: 'index', intersect: false },
+    indexAxis: isHorizontalBar ? 'y' : 'x',
+    interaction: { mode: 'index', intersect: false },
     plugins: {
       legend: {
-        display: showLegend,
-        position: chartType === 'doughnut' ? 'right' : 'top',
-        align: chartType === 'doughnut' ? 'center' : 'start',
+        display: isMultiSeries,
+        position: 'top',
+        align: 'start',
         labels: {
           color: '#111827',
-          usePointStyle: chartType === 'line',
+          usePointStyle: !isHorizontalBar,
           pointStyleWidth: 10,
           font: { family: 'Figtree, sans-serif', size: 12, weight: '600' },
           boxWidth: 11,
-          padding: 14,
+          padding: 12,
         },
       },
       tooltip: {
-        mode: chartType === 'doughnut' ? 'nearest' : 'index',
-        intersect: chartType === 'doughnut',
+        mode: 'index',
+        intersect: false,
         backgroundColor: '#111827',
         titleColor: '#D9F99D',
         bodyColor: '#F4F7FB',
@@ -978,27 +2261,39 @@ function renderPulseChartPayload(slotKey, canvasEl, titleEl, captionEl, chartSpe
         bodyFont: { family: 'Space Mono, monospace', size: 11 },
       },
     },
+    scales: isHorizontalBar
+      ? {
+          x: {
+            ticks: { color: '#4B5563', font: { family: 'Space Mono, monospace', size: 11 } },
+            grid: { color: 'rgba(17, 24, 39, 0.08)' },
+            border: { display: false },
+          },
+          y: {
+            ticks: {
+              color: '#111827',
+              font: { family: 'Figtree, sans-serif', size: 11, weight: '600' },
+              autoSkip: false,
+            },
+            grid: { display: false },
+            border: { color: '#111827' },
+          },
+        }
+      : {
+          x: {
+            ticks: { color: '#4B5563', font: { family: 'Space Mono, monospace', size: 11 } },
+            grid: { display: false },
+            border: { color: '#111827' },
+          },
+          y: {
+            ticks: { color: '#4B5563', font: { family: 'Space Mono, monospace', size: 11 } },
+            grid: { color: 'rgba(17, 24, 39, 0.08)' },
+            border: { display: false },
+          },
+        },
   };
 
-  if (chartType === 'doughnut') {
-    options.cutout = '58%';
-  } else {
-    options.scales = {
-      x: {
-        ticks: { color: '#4B5563', font: { family: 'Space Mono, monospace', size: 11 } },
-        grid: { display: false },
-        border: { color: '#111827' },
-      },
-      y: {
-        ticks: { color: '#4B5563', font: { family: 'Space Mono, monospace', size: 11 } },
-        grid: { color: 'rgba(17, 24, 39, 0.08)' },
-        border: { display: false },
-      },
-    };
-  }
-
   state.pulse.charts[slotKey] = new window.Chart(ctx, {
-    type: chartType,
+    type: chartJsType,
     data: { labels, datasets },
     options,
   });
@@ -1016,6 +2311,7 @@ function renderPulseStorySection(storyteller) {
   renderPulseChartPayload(
     'primary',
     dom.pulseChartPrimaryCanvas,
+    dom.pulseChartPrimaryPill,
     dom.pulseChartPrimaryTitle,
     dom.pulseChartPrimaryCaption,
     c1
@@ -1023,6 +2319,7 @@ function renderPulseStorySection(storyteller) {
   renderPulseChartPayload(
     'secondary',
     dom.pulseChartSecondaryCanvas,
+    dom.pulseChartSecondaryPill,
     dom.pulseChartSecondaryTitle,
     dom.pulseChartSecondaryCaption,
     c2
@@ -1031,7 +2328,9 @@ function renderPulseStorySection(storyteller) {
 }
 
 async function handlePulseLaunch(overrideQuestion = null) {
-  const question = (overrideQuestion ?? dom.pulseQuestionInput.value).trim();
+  const question = (
+    typeof overrideQuestion === 'string' ? overrideQuestion : dom.pulseQuestionInput.value
+  ).trim();
   if (!question) {
     showToast('Tulis dulu topik atau pertanyaan pasar.');
     dom.pulseQuestionInput.focus();
@@ -1039,23 +2338,26 @@ async function handlePulseLaunch(overrideQuestion = null) {
   }
 
   abortActivePipeline();
+  destroyPulseCharts();
   const controller = new AbortController();
   activeAbortController = controller;
   const runToken = ++activeRunToken;
   const isStale = () => controller.signal.aborted || runToken !== activeRunToken;
 
+  state.pulse.lastQuestion = question;
   dom.pulseQuestionInput.value = question;
 
   state.pulse.isRunning = true;
   state.pulse.lastReport = null;
   syncNavbarButtons();
   dom.btnPulseLaunch.disabled = true;
-  dom.btnPulseRerun.disabled = true;
+  dom.btnPulseRerun.disabled = false;
   dom.pulseLaunchLabel.textContent = 'Menganalisis...';
 
   resetPulseStepper();
   showPulseResultsView(question);
   setPulseBadge('RUNNING');
+  startAgentCursor('pulse');
 
   try {
     const result = await runPulsePipeline(
@@ -1068,6 +2370,36 @@ async function handlePulseLaunch(overrideQuestion = null) {
       {
         onStatusChange: (id, st) => {
           if (!isStale()) setPulseAgentStatus(id, st);
+        },
+        onSearchUpdate: (searchEvt) => {
+          if (isStale()) return;
+          if (searchEvt?.status === 'searching') {
+            setAgentCursorActionText(
+              'pulse',
+              PULSE_AGENT_IDS.SCOUT,
+              '🔍 Mencari data web terbaru...'
+            );
+            dom.pulseLoadingHint.textContent =
+              'Trend Scout sedang mencari berita & referensi web terbaru...';
+          } else if (searchEvt?.status === 'done' && Array.isArray(searchEvt.results)) {
+            const count = searchEvt.results.length;
+            const firstDomain = searchEvt.results[0]?.domain || 'situs berita';
+            const pillText =
+              count > 1
+                ? `🌐 Membaca ${firstDomain} + ${count - 1} situs...`
+                : `🌐 Membaca ${firstDomain}...`;
+            setAgentCursorActionText('pulse', PULSE_AGENT_IDS.SCOUT, pillText);
+            dom.pulseLoadingHint.textContent =
+              count > 1
+                ? `Trend Scout sedang membaca ${firstDomain} + ${count - 1} situs terverifikasi...`
+                : `Trend Scout sedang membaca ${firstDomain}...`;
+          } else if (searchEvt?.status === 'fallback') {
+            setAgentCursorActionText(
+              'pulse',
+              PULSE_AGENT_IDS.SCOUT,
+              '🔎 Memetakan segmen & pemain pasar...'
+            );
+          }
         },
         onLog: (id, lvl, msg) => {
           if (!isStale()) appendPulseLog(id, lvl, msg);
@@ -1099,15 +2431,25 @@ async function handlePulseLaunch(overrideQuestion = null) {
       modelName: state.modelName,
       completedAt: new Date().toISOString(),
     };
+    state.pulse.stepperCompleted = true;
+    state.pulse.stepperDetailsExpanded = false;
+    syncPulseStepperCollapseUi();
+    stopAgentCursor();
+    dom.radarShareShowcase?.classList.remove('hidden');
     syncNavbarButtons();
     setPulseBadge('COMPLETE');
+    scheduleReadingProgressSync();
   } catch (err) {
     if (err?.name === 'AbortError' || isStale()) return;
+    stopAgentCursor();
+    dom.radarShareShowcase?.classList.add('hidden');
+    hideFloatingNextBtn();
     console.error('Pulse error:', err);
     setPulseBadge('ERROR');
     showPulseErrorBanner(err);
   } finally {
     if (runToken === activeRunToken) {
+      stopAgentCursor();
       activeAbortController = null;
       state.pulse.isRunning = false;
       dom.btnPulseLaunch.disabled = false;
@@ -1119,7 +2461,7 @@ async function handlePulseLaunch(overrideQuestion = null) {
 
 function buildPulseMarkdownReport() {
   if (!state.pulse.lastReport) return null;
-  const { question, scout, strategist, routingMode, modelName, completedAt } =
+  const { question, scout, strategist, webSources, routingMode, modelName, completedAt } =
     state.pulse.lastReport;
 
   const statsLines = (strategist.heroStats || [])
@@ -1138,11 +2480,78 @@ function buildPulseMarkdownReport() {
     .map((s) => `| ${s.segment} | ${s.priceRange} | ${s.targetBuyer} | ${s.trend} | ${s.sharePct}% |`)
     .join('\n');
 
+  const sc = strategist.scorecard || {};
+  const scoreLines = [
+    `| Momentum Tren | ${sc.momentum?.score ?? '—'}/100 | ${sc.momentum?.status || '—'} |`,
+    `| Tingkat Persaingan | ${sc.competition?.score ?? '—'}/100 | ${sc.competition?.status || '—'} |`,
+    `| Potensi Margin | ${sc.margin?.score ?? '—'}/100 | ${sc.margin?.status || '—'} |`,
+    `| Ketahanan Tren | ${sc.longevity?.score ?? '—'}/100 | ${sc.longevity?.status || '—'} |`,
+  ].join('\n');
+
+  const playbookLines = (strategist.playbook || [])
+    .map((p, i) => `${i + 1}. **[${p.target}] ${p.stepTitle}** — ${p.action}`)
+    .join('\n');
+
+  const verifiedSites = getSanitizedRadarWebSources(webSources || scout?.webSources);
+  let sourcesSectionLines = [];
+
+  if (verifiedSites.length > 0) {
+    const validIds = new Set(verifiedSites.map((ws) => ws.id));
+    const metricMap = new Map();
+    verifiedSites.forEach((ws) => metricMap.set(ws.id, []));
+
+    (strategist.sources || []).forEach((src, idx) => {
+      const normId = normalizeSourceId(src?.source_id || src?.sourceId || src?.id);
+      const targetId = validIds.has(normId)
+        ? normId
+        : verifiedSites[idx % verifiedSites.length]?.id;
+      if (targetId && metricMap.has(targetId)) {
+        const pair = [src.metric_label, src.metric_value].filter(Boolean).join(' · ');
+        if (pair) metricMap.get(targetId).push(pair);
+      }
+    });
+
+    const mdWebLinks = verifiedSites
+      .map((ws) => {
+        const mappedList = metricMap.get(ws.id) || [];
+        const dataTag =
+          mappedList.length > 0 ? mappedList.join('; ') : 'Konteks riset pasar terkait';
+        const safeMdTitle = ws.title.replace(/\[/g, '(').replace(/\]/g, ')');
+        const safeMdUrl = ws.url.replace(/\(/g, '%28').replace(/\)/g, '%29');
+        return `- **[${safeMdTitle} (${ws.domain})](${safeMdUrl})** — *Data terkait: ${dataTag}*`;
+      })
+      .join('\n');
+
+    sourcesSectionLines = [
+      `## Sumber Web Live Terverifikasi`,
+      ``,
+      mdWebLinks,
+    ];
+  } else {
+    const sourceLines = (strategist.sources || [])
+      .map(
+        (src) =>
+          `| ${src.metric_label} | ${src.metric_value} | ${src.basis_type} | ${src.source_detail} |`
+      )
+      .join('\n');
+    sourcesSectionLines = [
+      `## Sumber & Basis Data`,
+      ``,
+      `| Acuan Metrik | Nilai | Basis | Keterangan |`,
+      `| :--- | :--- | :--- | :--- |`,
+      sourceLines ||
+        `| Ringkasan Kategori | — | Benchmark Pasar | Disintesis dari struktur harga pasar |`,
+    ];
+  }
+
   return [
     `# Hnfz Analyst (Radar) — Ringkasan Pasar`,
     ``,
     `- **Topik Radar**: ${question}`,
     `- **Status Pasar**: ${strategist.marketStatusBadge}`,
+    ...(verifiedSites.length > 0
+      ? [`- **Basis Pencarian**: Live Web (${verifiedSites.length} situs terverifikasi)`]
+      : []),
     `- **Mesin AI**: ${routingMode} (${modelName})`,
     `- **Waktu Dibuat**: ${completedAt}`,
     ``,
@@ -1150,25 +2559,37 @@ function buildPulseMarkdownReport() {
     ``,
     strategist.tldrVerdict,
     ``,
+    `## Skor Pasar (0–100)`,
+    ``,
+    `| Dimensi | Skor | Status |`,
+    `| :--- | :--- | :--- |`,
+    scoreLines,
+    ``,
     `## Metrik Utama Radar`,
     ``,
     `| Metrik | Nilai | Tren | Artinya |`,
     `| :--- | :--- | :--- | :--- |`,
     statsLines,
     ``,
-    `## Yang Lagi Naik (Peluang)`,
+    `## Peluang Utama`,
     ``,
     oppLines,
     ``,
-    `## Yang Perlu Diwaspadai (Tantangan)`,
+    `## Risiko & Tantangan`,
     ``,
     chalLines,
     ``,
+    `## Playbook Eksekusi Taktis`,
+    ``,
+    playbookLines,
+    ``,
     `## Peta Segmen & Rentang Harga`,
     ``,
-    `| Segmen | Rentang Harga | Target Pembeli | Tren | Pangsa |`,
+    `| Segmen | Rentang Harga | Target Pembeli | Tren | Porsi |`,
     `| :--- | :--- | :--- | :--- | :--- |`,
     segLines,
+    ``,
+    ...sourcesSectionLines,
     ``,
   ].join('\n');
 }
@@ -1204,8 +2625,11 @@ function showStudioErrorBanner(err) {
 function showEntryView({ syncHistory = true, skipTransition = false, clearInputs = false } = {}) {
   const wasInResults = !dom.viewResults.classList.contains('hidden');
   abortActivePipeline();
+  hideFloatingNextBtn();
   destroyStudioCharts();
   state.studio.lastReport = null;
+  dom.labShareShowcase?.classList.add('hidden');
+  resetShowcasePngButtons();
   syncNavbarButtons();
 
   if (clearInputs) {
@@ -1219,12 +2643,118 @@ function showEntryView({ syncHistory = true, skipTransition = false, clearInputs
   }
 
   resetStepperAndLogs();
-  setWorkbenchOpen(false);
+  setLogsOpen(false);
+  switchStudioDrawerTab('logs');
   syncLabComposerUi();
   syncReadingProgress();
   if (syncHistory) {
     syncBackToEntryHistory('studio');
   }
+}
+
+function renderLabDataHealthStrip(findingCount = null) {
+  if (!dom.labDataHealthStrip || !dom.labDataHealthText) return;
+  const ds = state.studio.dataset;
+  if (!ds) {
+    dom.labDataHealthStrip.classList.add('hidden');
+    return;
+  }
+
+  if (ds.isUnstructuredNotes) {
+    const wordCnt = ds.wordCount || 0;
+    const entryCnt = ds.entryCount || ds.rows?.length || 0;
+    const patternPart =
+      typeof findingCount === 'number' && findingCount > 0
+        ? `${findingCount} Pola Utama`
+        : 'Memetakan pola utama...';
+    dom.labDataHealthText.textContent = `✓ Teks Riset (${wordCnt.toLocaleString('id-ID')} kata · ${entryCnt.toLocaleString('id-ID')} entri) · ${patternPart}`;
+    if (dom.labDataHealthBadge) dom.labDataHealthBadge.textContent = 'Catatan Riset';
+  } else {
+    const rowCnt = ds.rows?.length || 0;
+    const colCnt = ds.headers?.length || 0;
+    const anomalyCnt = Number.isFinite(ds.anomalyCount) ? ds.anomalyCount : 0;
+    dom.labDataHealthText.textContent = `✓ ${rowCnt.toLocaleString('id-ID')} Baris · ${colCnt.toLocaleString('id-ID')} Kolom · ${anomalyCnt.toLocaleString('id-ID')} Anomali Ditemukan`;
+    if (dom.labDataHealthBadge) dom.labDataHealthBadge.textContent = 'Audit Deterministik';
+  }
+
+  dom.labDataHealthStrip.classList.remove('hidden');
+}
+
+function setStudioSourcesOpen(open) {
+  state.studio.sourcesOpen = Boolean(open);
+  if (dom.studioSourcesBody) {
+    dom.studioSourcesBody.classList.toggle('hidden', !state.studio.sourcesOpen);
+  }
+  if (dom.btnStudioSourcesToggle) {
+    dom.btnStudioSourcesToggle.setAttribute('aria-expanded', String(state.studio.sourcesOpen));
+  }
+  if (dom.studioSourcesChevron) {
+    dom.studioSourcesChevron.innerHTML = state.studio.sourcesOpen
+      ? 'Tutup detail &#9652;'
+      : 'Lihat detail &#9662;';
+  }
+  scheduleReadingProgressSync();
+}
+
+function renderStudioSources(strategist) {
+  if (!dom.sectionSources || !dom.studioSourcesList) return;
+
+  const ds = state.studio.dataset;
+  const rowCnt = ds?.rows?.length || 0;
+  const defaultCol = ds?.headers?.[0] || 'kolom_data';
+
+  const rawSources = Array.isArray(strategist?.sources) ? strategist.sources : [];
+  let sources = rawSources
+    .slice(0, 6)
+    .map((src, idx) => ({
+      metric_label: String(src?.metric_label || src?.label || `Rujukan ${idx + 1}`).trim(),
+      metric_value: String(src?.metric_value || src?.value || '—').trim(),
+      source_detail: String(
+        src?.source_detail ||
+          src?.detail ||
+          `Sumber: Kolom ${defaultCol} · Dihitung dari ${rowCnt} baris data`
+      ).trim(),
+      basis_type: String(src?.basis_type || 'Data User').trim() || 'Data User',
+    }))
+    .filter((s) => s.metric_label && s.source_detail);
+
+  if (sources.length === 0) {
+    (strategist?.keyMetrics || []).slice(0, 4).forEach((km) => {
+      sources.push({
+        metric_label: km.label || 'Metrik Data',
+        metric_value: km.value || '—',
+        source_detail: `Sumber: Kolom ${defaultCol} · Agregasi langsung dari ${rowCnt} baris data`,
+        basis_type: 'Data User',
+      });
+    });
+  }
+
+  if (dom.studioSourcesTitle) {
+    dom.studioSourcesTitle.textContent = `Sumber & Jejak Data (${sources.length} rujukan)`;
+  }
+
+  // IMPORTANT: Never attach .scroll-reveal inside collapsed accordion body so content stays opacity: 1
+  dom.studioSourcesList.innerHTML = sources
+    .map(
+      (src) => `
+      <div class="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div class="space-y-1 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="source-metric-pill font-mono text-[11px] font-semibold px-2 py-0.5 rounded tabular-nums">
+              ${escapeHtml(src.metric_label)} &middot; ${escapeHtml(src.metric_value)}
+            </span>
+          </div>
+          <p class="source-detail-text text-xs leading-relaxed">${escapeHtml(src.source_detail)}</p>
+        </div>
+        <span class="source-basis-user font-mono text-[10px] font-semibold px-2.5 py-0.5 rounded-full shrink-0 self-start sm:self-center">
+          ${escapeHtml(src.basis_type)}
+        </span>
+      </div>`
+    )
+    .join('');
+
+  setStudioSourcesOpen(false);
+  dom.sectionSources.classList.remove('hidden');
 }
 
 function showResultsView(goal, { pushHistory = true } = {}) {
@@ -1240,15 +2770,23 @@ function showResultsView(goal, { pushHistory = true } = {}) {
   dom.activeGoalLabel.textContent = goal;
 
   hideStudioErrorBanner();
+  renderLabDataHealthStrip(null);
   dom.analysisLoadingState.classList.remove('hidden');
   dom.loadingStageHint.textContent =
-    'Agen 01 sedang mengaudit kesehatan skema data dan menyusun kueri SQL...';
+    'Data Auditor sedang memindai baris, kolom, dan mendeteksi anomali...';
   dom.sectionVerdict.classList.add('hidden');
   dom.sectionCharts.classList.add('hidden');
+  dom.labBreakdownCard?.classList.add('hidden');
   dom.sectionInsights.classList.add('hidden');
+  dom.sectionRecommendations?.classList.add('hidden');
+  dom.labShareShowcase?.classList.add('hidden');
+  dom.sectionSources?.classList.add('hidden');
+  resetShowcasePngButtons();
+  hideFloatingNextBtn();
+  setStudioSourcesOpen(false);
 
-  setWorkbenchOpen(false);
   setLogsOpen(false);
+  switchStudioDrawerTab('logs');
   observeReveals(dom.viewResults);
   syncReadingProgress();
   if (pushHistory) {
@@ -1325,6 +2863,53 @@ function normalizePipeTableIfPresent(text) {
   return cleanedRows.join('\n');
 }
 
+function computeDeterministicAnomalyCount(headers, rows) {
+  if (!Array.isArray(headers) || !Array.isArray(rows) || rows.length === 0) return 0;
+  const flaggedRows = new Set();
+
+  // 1. Flag rows with missing / null / blank cells
+  rows.forEach((row, rIdx) => {
+    for (const col of headers) {
+      const val = row[col];
+      if (val === null || val === undefined || val === '') {
+        flaggedRows.add(rIdx);
+        break;
+      }
+    }
+  });
+
+  // 2. Flag statistical outliers (IQR fence + |z| >= 2.0) across numeric columns
+  headers.forEach((col) => {
+    const nums = [];
+    rows.forEach((row, rIdx) => {
+      const v = row[col];
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        nums.push({ rIdx, v });
+      }
+    });
+    if (nums.length < 4) return;
+
+    const sorted = [...nums].sort((a, b) => a.v - b.v).map((x) => x.v);
+    const q1 = sorted[Math.floor((sorted.length - 1) * 0.25)];
+    const q3 = sorted[Math.floor((sorted.length - 1) * 0.75)];
+    const iqr = q3 - q1;
+
+    const mean = sorted.reduce((acc, n) => acc + n, 0) / sorted.length;
+    const variance = sorted.reduce((acc, n) => acc + (n - mean) ** 2, 0) / sorted.length;
+    const stdDev = Math.sqrt(variance);
+
+    nums.forEach(({ rIdx, v }) => {
+      const iqrOutlier = iqr > 0 && (v < q1 - 1.5 * iqr || v > q3 + 1.5 * iqr);
+      const zOutlier = stdDev > 0 && Math.abs((v - mean) / stdDev) >= 2.05;
+      if (iqrOutlier || zOutlier) {
+        flaggedRows.add(rIdx);
+      }
+    });
+  });
+
+  return flaggedRows.size;
+}
+
 function parseFlexibleLabInput(rawInput, filename = 'data_lab.csv') {
   if (!window.Papa) {
     showToast('Pustaka pemroses CSV belum siap.');
@@ -1347,12 +2932,15 @@ function parseFlexibleLabInput(rawInput, filename = 'data_lab.csv') {
   if (headers.length >= 2 && rows.length >= 1) {
     const canonicalCsv = window.Papa.unparse(rows, { columns: headers });
     const profile = profileDataset(headers, rows);
+    const anomalyCount = computeDeterministicAnomalyCount(headers, rows);
     return {
       filename,
       rawCsv: canonicalCsv,
       headers,
       rows,
       profile,
+      isUnstructuredNotes: false,
+      anomalyCount,
     };
   }
 
@@ -1384,6 +2972,7 @@ function parseFlexibleLabInput(rawInput, filename = 'data_lab.csv') {
   const canonicalCsv = window.Papa.unparse(noteRows, { columns: noteHeaders });
   const noteFilename = filename === 'data_lab.csv' ? 'catatan_riset_lab.csv' : filename;
   const profile = profileDataset(noteHeaders, noteRows);
+  const totalWords = trimmed.split(/\s+/).filter(Boolean).length;
 
   return {
     filename: noteFilename,
@@ -1391,6 +2980,10 @@ function parseFlexibleLabInput(rawInput, filename = 'data_lab.csv') {
     headers: noteHeaders,
     rows: noteRows,
     profile,
+    isUnstructuredNotes: true,
+    wordCount: totalWords,
+    entryCount: noteRows.length,
+    anomalyCount: 0,
   };
 }
 
@@ -1463,9 +3056,16 @@ function clearDataset() {
 
 function resetLabInputs({ silent = false } = {}) {
   state.studio.dataset = null;
+  state.studio.lastRun = null;
   if (dom.csvFileInput) dom.csvFileInput.value = '';
-  if (dom.labRawDataInput) dom.labRawDataInput.value = '';
-  if (dom.businessGoalInput) dom.businessGoalInput.value = '';
+  if (dom.labRawDataInput) {
+    dom.labRawDataInput.value = '';
+    dom.labRawDataInput.style.height = '';
+  }
+  if (dom.businessGoalInput) {
+    dom.businessGoalInput.value = '';
+    dom.businessGoalInput.style.height = '';
+  }
   highlightSelectedSampleCard(null);
   renderComposerDatasetChip();
   renderRawDataPreview();
@@ -1493,51 +3093,26 @@ function renderComposerDatasetChip() {
 }
 
 function renderRawDataPreview() {
-  if (!state.studio.dataset) {
-    dom.previewMetaBadge.textContent = '';
-    dom.previewTableHead.innerHTML = '';
-    dom.previewTableBody.innerHTML = '';
-    return;
-  }
-
-  const { filename, headers, rows } = state.studio.dataset;
-  const previewRows = rows.slice(0, MAX_PREVIEW_ROWS);
-  dom.previewMetaBadge.textContent = `${filename} · ${rows.length} baris × ${headers.length} kolom`;
-
-  dom.previewTableHead.innerHTML = `<tr>${headers
-    .map((h) => `<th class="px-3.5 py-2 whitespace-nowrap font-medium">${escapeHtml(h)}</th>`)
-    .join('')}</tr>`;
-
-  dom.previewTableBody.innerHTML = previewRows
-    .map(
-      (row) =>
-        `<tr class="hover:bg-white/[0.02]">${headers
-          .map((h) => {
-            const val = row[h];
-            const display = val === null || val === undefined || val === '' ? '—' : String(val);
-            return `<td class="px-3.5 py-1.5 whitespace-nowrap font-mono text-[11px] tabular-nums">${escapeHtml(
-              display
-            )}</td>`;
-          })
-          .join('')}</tr>`
-    )
-    .join('');
+  // Raw data table removed from main flow in V2; kept as safe no-op
 }
 
 function renderDataAuditTable(profile, auditNotes = [], healthScore = null) {
-  if (typeof healthScore === 'number') {
-    dom.healthScoreValue.textContent = String(healthScore);
-    dom.healthScoreBar.style.width = `${Math.max(0, Math.min(100, healthScore))}%`;
-  } else {
-    dom.healthScoreValue.textContent = '—';
-    dom.healthScoreBar.style.width = '0%';
+  if (dom.healthScoreValue && dom.healthScoreBar) {
+    if (typeof healthScore === 'number') {
+      dom.healthScoreValue.textContent = String(healthScore);
+      dom.healthScoreBar.style.width = `${Math.max(0, Math.min(100, healthScore))}%`;
+    } else {
+      dom.healthScoreValue.textContent = '—';
+      dom.healthScoreBar.style.width = '0%';
+    }
   }
+
+  if (!dom.auditSummaryPill || !dom.auditNotesContainer) return;
 
   if (!profile.length) {
     dom.auditSummaryPill.textContent = 'Menunggu audit';
     dom.auditNotesContainer.classList.add('hidden');
     dom.auditNotesContainer.innerHTML = '';
-    dom.dataAuditBody.innerHTML = '';
     return;
   }
 
@@ -1558,19 +3133,6 @@ function renderDataAuditTable(profile, auditNotes = [], healthScore = null) {
     dom.auditNotesContainer.classList.add('hidden');
     dom.auditNotesContainer.innerHTML = '';
   }
-
-  dom.dataAuditBody.innerHTML = profile
-    .map(
-      (col) => `
-      <tr class="hover:bg-white/[0.02]">
-        <td class="px-4 py-2 font-mono text-zinc-100">${escapeHtml(col.name)}</td>
-        <td class="px-4 py-2 font-mono text-[11px] text-zinc-400">${escapeHtml(col.type)}</td>
-        <td class="px-4 py-2 font-mono tabular-nums text-zinc-200">${col.completeness}%</td>
-        <td class="px-4 py-2 font-mono tabular-nums text-zinc-300">${col.uniqueCount}</td>
-        <td class="px-4 py-2 font-mono tabular-nums text-zinc-400">${escapeHtml(col.rangeOrSample)}</td>
-      </tr>`
-    )
-    .join('');
 }
 
 const STEP_BADGE_STYLES = {
@@ -1586,6 +3148,38 @@ function setLogsOpen(open) {
   dom.agentLogsDrawer.classList.toggle('hidden', !open);
   dom.btnToggleLogs.setAttribute('aria-expanded', String(open));
   dom.toggleLogsLabel.textContent = open ? 'Tutup Log' : 'Log Agen';
+  scheduleReadingProgressSync();
+}
+
+function switchStudioDrawerTab(tabId) {
+  const valid = new Set(['logs', 'sql', 'json']);
+  state.studio.drawerTab = valid.has(tabId) ? tabId : 'logs';
+  dom.studioDrawerPanelLogs?.classList.toggle('hidden', state.studio.drawerTab !== 'logs');
+  dom.studioDrawerPanelSql?.classList.toggle('hidden', state.studio.drawerTab !== 'sql');
+  dom.studioDrawerPanelJson?.classList.toggle('hidden', state.studio.drawerTab !== 'json');
+
+  document.querySelectorAll('.studio-drawer-tab').forEach((btn) => {
+    const active = btn.dataset.studioDrawerTab === state.studio.drawerTab;
+    btn.className = active
+      ? 'studio-drawer-tab px-2.5 py-1 rounded-md text-[11px] font-mono font-medium bg-indigo-500 text-white cursor-pointer'
+      : 'studio-drawer-tab px-2.5 py-1 rounded-md text-[11px] font-mono font-medium text-zinc-400 hover:text-zinc-200 cursor-pointer';
+  });
+}
+
+function syncStudioStepperCollapseUi() {
+  if (!dom.studioStepperCollapsed || !dom.studioStepperRows) return;
+  if (!state.studio.stepperCompleted) {
+    dom.studioStepperCollapsed.classList.add('hidden');
+    dom.studioStepperRows.classList.remove('hidden');
+    return;
+  }
+  dom.studioStepperCollapsed.classList.remove('hidden');
+  dom.studioStepperRows.classList.toggle('hidden', !state.studio.stepperDetailsExpanded);
+  if (dom.studioStepperToggleText) {
+    dom.studioStepperToggleText.innerHTML = state.studio.stepperDetailsExpanded
+      ? 'Tutup Detail &#9652;'
+      : 'Lihat Detail &#9662;';
+  }
 }
 
 function updateStudioConnectors() {
@@ -1621,16 +3215,20 @@ function setAgentStatus(agentId, status) {
     }
   }
 
+  if (status === AGENT_STATUS.THINKING || status === AGENT_STATUS.HANDING_OFF) {
+    updateAgentCursorPersona('studio', agentId);
+  }
+
   if (status === AGENT_STATUS.THINKING) {
     if (agentId === AGENT_IDS.ARCHITECT) {
       dom.loadingStageHint.textContent =
-        'Agen 01 sedang mengaudit kesehatan skema data dan menyusun kueri SQL...';
+        'Data Auditor sedang memindai baris, kolom, dan mendeteksi anomali...';
     } else if (agentId === AGENT_IDS.STRATEGIST) {
       dom.loadingStageHint.textContent =
-        'Agen 02 sedang merangkum metrik utama, pola risiko, dan temuan strategis...';
+        'Pattern Analyst sedang menyusun tabel juara vs waspada, KPI, dan aksi prioritas...';
     } else if (agentId === AGENT_IDS.VISUALIZER) {
       dom.loadingStageHint.textContent =
-        'Agen 03 sedang merancang grafik perbandingan interaktif...';
+        'Brief Architect sedang merakit grafik interaktif dan jejak audit data...';
     }
   } else if (status === AGENT_STATUS.ERROR) {
     setLogsOpen(true);
@@ -1641,6 +3239,9 @@ function setAgentStatus(agentId, status) {
 
 function resetStepperAndLogs() {
   Object.values(AGENT_IDS).forEach((id) => setAgentStatus(id, AGENT_STATUS.IDLE));
+  state.studio.stepperCompleted = false;
+  state.studio.stepperDetailsExpanded = false;
+  syncStudioStepperCollapseUi();
   state.studio.logCount = 0;
   dom.totalLogCount.textContent = '(0)';
   dom.unifiedLogStream.innerHTML = '';
@@ -1653,6 +3254,7 @@ function resetStepperAndLogs() {
   dom.jsonView1.textContent = '// Menunggu eksekusi';
   dom.jsonView2.textContent = '// Menunggu eksekusi';
   dom.jsonView3.textContent = '// Menunggu eksekusi';
+  if (dom.workbenchMetaPill) dom.workbenchMetaPill.textContent = '';
 
   hideStudioErrorBanner();
   setPipelineBadge('SIAP', 'idle');
@@ -1718,17 +3320,66 @@ function renderArchitectSection(architect) {
   dom.workbenchMetaPill.textContent = `Skor Kesehatan ${architect.healthScore}/100 · 2 Kueri SQL · ${state.studio.dataset?.rows.length || 0} Baris`;
 }
 
+function getLabStatusPillClass(statusText) {
+  const s = String(statusText || '').toLowerCase();
+  if (s.includes('cuan') || s.includes('terbaik') || s.includes('↑')) {
+    return 'lab-status-pill lab-status-champion';
+  }
+  if (s.includes('perlu') || s.includes('waspada') || s.includes('cek') || s.includes('!')) {
+    return 'lab-status-pill lab-status-watch';
+  }
+  return 'lab-status-pill lab-status-stable';
+}
+
+function renderLabBreakdownTable(strategist) {
+  if (!dom.labBreakdownCard || !dom.labBreakdownTbody) return;
+  const rows = Array.isArray(strategist?.breakdown_table)
+    ? strategist.breakdown_table.slice(0, 6)
+    : [];
+
+  if (rows.length === 0) {
+    dom.labBreakdownTbody.innerHTML = '';
+    dom.labBreakdownCard.classList.add('hidden');
+    return;
+  }
+
+  dom.labBreakdownTbody.innerHTML = rows
+    .map((row) => {
+      const statusText = String(row?.status || '→ Stabil').trim();
+      const pillCls = getLabStatusPillClass(statusText);
+      return `
+      <tr>
+        <td class="px-4 sm:px-5 py-3 font-semibold text-zinc-100 whitespace-nowrap">${escapeHtml(
+          row.item || '—'
+        )}</td>
+        <td class="px-4 py-3 font-mono font-semibold text-zinc-100 whitespace-nowrap tabular-nums">${escapeHtml(
+          row.metric_value || '—'
+        )}</td>
+        <td class="px-4 py-3 whitespace-nowrap">
+          <span class="${pillCls}">${escapeHtml(statusText)}</span>
+        </td>
+        <td class="px-4 sm:px-5 py-3 text-zinc-300 leading-snug min-w-[200px]">${escapeHtml(
+          row.note || ''
+        )}</td>
+      </tr>`;
+    })
+    .join('');
+
+  dom.labBreakdownCard.classList.remove('hidden');
+}
+
 function renderStrategistSection(strategist) {
   state.studio.agentPayloads[AGENT_IDS.STRATEGIST] = strategist;
   dom.jsonView2.textContent = JSON.stringify(strategist, null, 2);
 
-  dom.verdictModeBadge.textContent = `${getRouteBadgeText()} · ${state.modelName}`;
+  renderLabDataHealthStrip(strategist.insights?.length || 3);
+  dom.verdictModeBadge.textContent = `${getRouteBadgeText()}`;
   dom.executiveSummaryText.innerHTML = formatScannableSummary(strategist.executiveSummary);
 
   const trendBadge = {
-    up: { label: '↑ Naik', cls: 'bg-emerald-500/12 text-emerald-300 border-emerald-500/25' },
-    down: { label: '↓ Turun', cls: 'bg-rose-500/12 text-rose-300 border-rose-500/25' },
-    neutral: { label: '— Stabil', cls: 'bg-white/[0.05] text-zinc-400 border-white/[0.08]' },
+    up: { label: '↑ Naik', cls: 'bg-[#D9F99D]/15 text-[#D9F99D] border-[#D9F99D]/40' },
+    down: { label: '↓ Turun', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/35' },
+    neutral: { label: '→ Stabil', cls: 'bg-white/[0.06] text-zinc-300 border-white/[0.12]' },
   };
 
   dom.kpiGrid.innerHTML = (strategist.keyMetrics || [])
@@ -1736,44 +3387,81 @@ function renderStrategistSection(strategist) {
       const t = trendBadge[kpi.trend] || trendBadge.neutral;
       const delayMs = idx * 60;
       return `
-      <div data-scroll-reveal style="--reveal-delay: ${delayMs}ms" class="scroll-reveal surface-card rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-2.5">
+      <div data-scroll-reveal style="--reveal-delay: ${delayMs}ms" class="scroll-reveal surface-card rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-2">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-medium text-zinc-400 truncate">${escapeHtml(kpi.label)}</span>
-          <span class="px-2 py-0.5 rounded-full text-[11px] font-medium border shrink-0 ${t.cls}">${t.label}</span>
+          <span class="text-xs font-medium text-zinc-300 truncate">${escapeHtml(kpi.label)}</span>
+          <span class="px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold border shrink-0 ${t.cls}">${t.label}</span>
         </div>
         <p class="text-xl sm:text-2xl font-semibold text-zinc-50 tracking-tight truncate tabular-nums" title="${escapeHtml(
           kpi.value
         )}">${escapeHtml(kpi.value)}</p>
+        ${
+          kpi.artinya
+            ? `<p class="text-[11px] text-zinc-400 leading-snug"><strong class="text-zinc-200 font-medium">Artinya:</strong> ${escapeHtml(
+                kpi.artinya
+              )}</p>`
+            : ''
+        }
       </div>`;
     })
     .join('');
+
+  renderLabBreakdownTable(strategist);
 
   dom.insightsList.innerHTML = (strategist.insights || [])
     .map((item, idx) => {
       const isHigh = item.impact === 'High';
       const impactCls = isHigh
-        ? 'bg-indigo-500/15 text-indigo-300 border-indigo-400/30'
-        : 'bg-amber-500/12 text-amber-300 border-amber-400/25';
+        ? 'bg-[#2546F0]/25 text-indigo-200 border-[#2546F0]/55'
+        : 'bg-amber-500/15 text-amber-300 border-amber-400/30';
       const impactLabel = isHigh ? 'Dampak Tinggi' : 'Dampak Sedang';
       const delayMs = idx * 65;
       return `
       <article data-scroll-reveal style="--reveal-delay: ${delayMs}ms" class="scroll-reveal surface-card rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-3">
         <div class="space-y-2">
-          <span class="inline-block text-[10px] font-mono font-medium uppercase px-2 py-0.5 rounded-md border ${impactCls}">
+          <span class="inline-block text-[10px] font-mono font-semibold uppercase px-2 py-0.5 rounded-md border ${impactCls}">
             ${impactLabel}
           </span>
           <h3 class="text-sm font-semibold text-zinc-100 leading-snug">${escapeHtml(item.title)}</h3>
-          <p class="text-xs text-zinc-400 leading-relaxed">${escapeHtml(item.detail)}</p>
+          <p class="text-xs text-zinc-300 leading-relaxed">${escapeHtml(item.detail)}</p>
         </div>
       </article>`;
     })
     .join('');
+
+  const actions =
+    Array.isArray(strategist?.prioritized_actions) && strategist.prioritized_actions.length > 0
+      ? strategist.prioritized_actions
+      : strategist?.recommendations || [];
+
+  if (dom.recommendationsList) {
+    dom.recommendationsList.innerHTML = actions
+      .map((rec, idx) => {
+        const delayMs = idx * 70;
+        const prioCls = idx === 0 ? 'lab-prio-1' : idx === 1 ? 'lab-prio-2' : 'lab-prio-3';
+        const fallbackPrio =
+          idx === 0 ? 'PRIORITAS 1 · Minggu Ini' : idx === 1 ? 'PRIORITAS 2' : 'PRIORITAS 3';
+        return `
+        <article data-scroll-reveal style="--reveal-delay: ${delayMs}ms" class="scroll-reveal surface-card rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-3">
+          <div class="space-y-2">
+            <span class="inline-block text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded-md ${prioCls}">
+              ${escapeHtml(rec.priority || fallbackPrio)}
+            </span>
+            <h3 class="text-sm font-semibold text-zinc-100 leading-snug">${escapeHtml(rec.title)}</h3>
+            <p class="text-xs text-zinc-300 leading-relaxed">${escapeHtml(rec.action)}</p>
+          </div>
+        </article>`;
+      })
+      .join('');
+  }
 
   dom.chartRecommendationNote.textContent = strategist.chartRecommendation || '';
 
   dom.analysisLoadingState.classList.add('hidden');
   dom.sectionVerdict.classList.remove('hidden');
   dom.sectionInsights.classList.remove('hidden');
+  dom.sectionRecommendations?.classList.remove('hidden');
+  renderStudioSources(strategist);
   observeReveals(dom.viewResults);
   scheduleReadingProgressSync();
 }
@@ -1789,17 +3477,26 @@ function destroyStudioCharts() {
   }
 }
 
-function renderStudioChartPayload(slotKey, canvasEl, titleEl, subtitleEl, chartSpec) {
+function renderStudioChartPayload(slotKey, canvasEl, pillEl, titleEl, subtitleEl, chartSpec) {
   if (!chartSpec || !window.Chart) return;
 
-  const chartType = chartSpec.type || 'bar';
+  const isHorizontalBar =
+    chartSpec.chart_type === 'horizontal_bar' ||
+    (chartSpec.type && chartSpec.type !== 'line');
+  const chartJsType = isHorizontalBar ? 'bar' : 'line';
   const rawSeries =
     Array.isArray(chartSpec.datasets) && chartSpec.datasets.length > 0
       ? chartSpec.datasets
-      : [{ label: chartSpec.datasetLabel || 'Value', data: chartSpec.data || [] }];
+      : [{ label: chartSpec.datasetLabel || 'Nilai', data: chartSpec.data || [] }];
 
-  titleEl.textContent = chartSpec.title || 'Chart';
-  subtitleEl.textContent = `${chartType.toUpperCase()} · ${rawSeries.map((s) => s.label).join(' vs ')}`;
+  titleEl.textContent = chartSpec.insight_headline || chartSpec.title || 'Grafik Data';
+  subtitleEl.textContent =
+    chartSpec.caption || `${rawSeries.map((s) => s.label).join(' vs ')}`;
+  if (pillEl) {
+    const pillText = chartSpec.takeaway_pill || (isHorizontalBar ? 'Perbandingan' : 'Tren Waktu');
+    pillEl.textContent = pillText;
+    pillEl.classList.toggle('hidden', !pillText);
+  }
 
   const labels = chartSpec.labels || [];
   const ctx = canvasEl.getContext('2d');
@@ -1809,7 +3506,7 @@ function renderStudioChartPayload(slotKey, canvasEl, titleEl, subtitleEl, chartS
     const values = series.data || [];
     const color = STUDIO_PALETTE[idx % STUDIO_PALETTE.length];
 
-    if (chartType === 'line') {
+    if (!isHorizontalBar) {
       let bg = 'transparent';
       if (idx === 0) {
         const gradient = ctx.createLinearGradient(0, 0, 0, 280);
@@ -1818,7 +3515,7 @@ function renderStudioChartPayload(slotKey, canvasEl, titleEl, subtitleEl, chartS
         bg = gradient;
       }
       return {
-        label: series.label || `Series ${idx + 1}`,
+        label: series.label || `Seri ${idx + 1}`,
         data: values,
         borderColor: color,
         backgroundColor: bg,
@@ -1833,41 +3530,28 @@ function renderStudioChartPayload(slotKey, canvasEl, titleEl, subtitleEl, chartS
       };
     }
 
-    if (chartType === 'doughnut') {
-      return {
-        label: series.label || 'Share',
-        data: values,
-        backgroundColor: labels.map((_, i) => STUDIO_PALETTE[i % STUDIO_PALETTE.length]),
-        borderColor: '#181a20',
-        borderWidth: 2,
-        hoverOffset: 6,
-      };
-    }
-
     return {
-      label: series.label || `Series ${idx + 1}`,
+      label: series.label || `Seri ${idx + 1}`,
       data: values,
       backgroundColor: isMulti
         ? color
         : labels.map((_, i) => STUDIO_PALETTE[i % STUDIO_PALETTE.length]),
       borderWidth: 0,
       borderRadius: 6,
-      maxBarThickness: 46,
+      maxBarThickness: 32,
     };
   });
 
   const options = {
     responsive: true,
     maintainAspectRatio: false,
-    interaction:
-      chartType === 'doughnut'
-        ? { mode: 'nearest', intersect: true }
-        : { mode: 'index', intersect: false },
+    indexAxis: isHorizontalBar ? 'y' : 'x',
+    interaction: { mode: 'index', intersect: false },
     plugins: {
       legend: {
-        display: chartType === 'doughnut' || isMulti,
-        position: chartType === 'doughnut' ? 'right' : 'top',
-        align: chartType === 'doughnut' ? 'center' : 'start',
+        display: isMulti,
+        position: 'top',
+        align: 'start',
         labels: {
           color: '#a1a1aa',
           font: { family: 'Inter, sans-serif', size: 11 },
@@ -1876,8 +3560,8 @@ function renderStudioChartPayload(slotKey, canvasEl, titleEl, subtitleEl, chartS
         },
       },
       tooltip: {
-        mode: chartType === 'doughnut' ? 'nearest' : 'index',
-        intersect: chartType === 'doughnut',
+        mode: 'index',
+        intersect: false,
         backgroundColor: '#1f222b',
         titleColor: '#fafafa',
         bodyColor: '#d4d4d8',
@@ -1889,27 +3573,39 @@ function renderStudioChartPayload(slotKey, canvasEl, titleEl, subtitleEl, chartS
         bodyFont: { family: 'JetBrains Mono, monospace', size: 11 },
       },
     },
+    scales: isHorizontalBar
+      ? {
+          x: {
+            ticks: { color: '#71717a', font: { family: 'JetBrains Mono, monospace', size: 11 } },
+            grid: { color: 'rgba(255, 255, 255, 0.06)' },
+            border: { display: false },
+          },
+          y: {
+            ticks: {
+              color: '#e4e4e7',
+              font: { family: 'Inter, sans-serif', size: 11, weight: '500' },
+              autoSkip: false,
+            },
+            grid: { display: false },
+            border: { color: 'rgba(255, 255, 255, 0.1)' },
+          },
+        }
+      : {
+          x: {
+            ticks: { color: '#71717a', font: { family: 'Inter, sans-serif', size: 11 } },
+            grid: { display: false },
+            border: { color: 'rgba(255, 255, 255, 0.08)' },
+          },
+          y: {
+            ticks: { color: '#71717a', font: { family: 'JetBrains Mono, monospace', size: 11 } },
+            grid: { color: 'rgba(255, 255, 255, 0.06)' },
+            border: { display: false },
+          },
+        },
   };
 
-  if (chartType === 'doughnut') {
-    options.cutout = '62%';
-  } else {
-    options.scales = {
-      x: {
-        ticks: { color: '#71717a', font: { family: 'Inter, sans-serif', size: 11 } },
-        grid: { display: false },
-        border: { color: 'rgba(255, 255, 255, 0.08)' },
-      },
-      y: {
-        ticks: { color: '#71717a', font: { family: 'JetBrains Mono, monospace', size: 11 } },
-        grid: { color: 'rgba(255, 255, 255, 0.06)' },
-        border: { display: false },
-      },
-    };
-  }
-
   state.studio.charts[slotKey] = new window.Chart(ctx, {
-    type: chartType,
+    type: chartJsType,
     data: { labels, datasets },
     options,
   });
@@ -1927,6 +3623,7 @@ function renderVisualizerSection(visualizer) {
   renderStudioChartPayload(
     'primary',
     dom.chartPrimaryCanvas,
+    dom.chartPrimaryPill,
     dom.chartPrimaryTitle,
     dom.chartPrimarySubtitle,
     chart1
@@ -1934,34 +3631,12 @@ function renderVisualizerSection(visualizer) {
   renderStudioChartPayload(
     'secondary',
     dom.chartSecondaryCanvas,
+    dom.chartSecondaryPill,
     dom.chartSecondaryTitle,
     dom.chartSecondarySubtitle,
     chart2
   );
   scheduleReadingProgressSync();
-}
-
-function setWorkbenchOpen(open) {
-  state.studio.workbenchOpen = open;
-  dom.workbenchBody.classList.toggle('hidden', !open);
-  dom.btnToggleWorkbench.setAttribute('aria-expanded', String(open));
-  dom.workbenchToggleLabel.textContent = open ? 'Tutup Detail' : 'Buka Detail';
-  dom.workbenchChevron.style.transform = open ? 'rotate(180deg)' : 'rotate(0deg)';
-}
-
-function switchWorkbenchTab(tabId) {
-  state.studio.activeWbTab = tabId;
-  document.querySelectorAll('.workbench-tab').forEach((btn) => {
-    const isActive = btn.dataset.wbTab === tabId;
-    btn.setAttribute('aria-selected', String(isActive));
-    btn.className = isActive
-      ? 'workbench-tab py-3 text-xs font-medium whitespace-nowrap border-b-2 border-indigo-500 text-zinc-100 transition-colors'
-      : 'workbench-tab py-3 text-xs font-medium whitespace-nowrap border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 transition-colors';
-  });
-
-  document.querySelectorAll('.wb-panel').forEach((panel) => {
-    panel.classList.toggle('hidden', panel.id !== `wb-panel-${tabId}`);
-  });
 }
 
 function buildStudioMarkdownReport() {
@@ -1980,6 +3655,22 @@ function buildStudioMarkdownReport() {
       const impactText = ins.impact === 'High' ? 'Dampak Tinggi' : 'Dampak Sedang';
       return `${i + 1}. **[${impactText}] ${ins.title}** — ${ins.detail}`;
     })
+    .join('\n');
+
+  const breakdownLines = (strategist.breakdown_table || [])
+    .map((r) => `| ${r.item} | ${r.metric_value} | ${r.status} | ${r.note} |`)
+    .join('\n');
+
+  const actionItems =
+    Array.isArray(strategist.prioritized_actions) && strategist.prioritized_actions.length
+      ? strategist.prioritized_actions
+      : strategist.recommendations || [];
+  const actionLines = actionItems
+    .map((act, i) => `${i + 1}. **[${act.priority || `PRIORITAS ${i + 1}`}] ${act.title}** — ${act.action}`)
+    .join('\n');
+
+  const sourceLines = (strategist.sources || [])
+    .map((src) => `| ${src.metric_label} | ${src.metric_value} | ${src.basis_type} | ${src.source_detail} |`)
     .join('\n');
 
   const auditNoteLines = (architect.auditNotes || []).map((n) => `- ${n}`).join('\n');
@@ -2009,9 +3700,29 @@ function buildStudioMarkdownReport() {
     `| :--- | :--- | :--- |`,
     kpiLines,
     ``,
-    `## Temuan Kunci & Rekomendasi`,
+    ...(breakdownLines
+      ? [
+          `## Juara vs Waspada — Rincian Segmen & Item`,
+          ``,
+          `| Item / Segmen | Angka Utama | Status | Catatan |`,
+          `| :--- | :--- | :--- | :--- |`,
+          breakdownLines,
+          ``,
+        ]
+      : []),
+    `## Temuan Kunci & Anomali`,
     ``,
     insightLines,
+    ``,
+    `## Aksi Prioritas`,
+    ``,
+    actionLines,
+    ``,
+    `## Sumber & Jejak Data`,
+    ``,
+    `| Rujukan Metrik | Nilai | Basis | Jejak Kolom & Baris |`,
+    `| :--- | :--- | :--- | :--- |`,
+    sourceLines || `| Data Sumber | ${rows.length} baris | Data User | Dihitung langsung dari \`${filename}\` |`,
     ``,
     `## Audit Data (Skor Kesehatan: ${architect.healthScore}/100)`,
     ``,
@@ -2067,64 +3778,640 @@ function handleExportMarkdown() {
   showToast(`Berhasil ekspor ${prefix}-${baseName}.md`);
 }
 
-async function handleLaunchStudioPipeline() {
-  const rawInputVal = dom.labRawDataInput?.value.trim() || '';
+/* =========================================================
+   Pure Native HTML5 Canvas 2D Shareable Summary Card (1080x1350)
+   ========================================================= */
+function drawRoundRectPath(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
 
-  // Sync manual textarea edits if user pasted/edited text directly
-  if (rawInputVal && (!state.studio.dataset || state.studio.dataset.sourceRawText !== rawInputVal)) {
-    const fallbackName = state.studio.dataset?.isSample
-      ? state.studio.dataset.filename
-      : 'data_lab.csv';
-    const parsedManual = parseFlexibleLabInput(rawInputVal, fallbackName);
-    if (!parsedManual) {
-      showToast('Format data belum terbaca. Upload file .csv atau tempel tabel/catatan riset.');
-      dom.labRawDataInput?.focus();
-      return;
+function fillStrokeRoundRect(ctx, x, y, w, h, r, fillStyle, strokeStyle = null, lineWidth = 1.5) {
+  drawRoundRectPath(ctx, x, y, w, h, r);
+  if (fillStyle) {
+    ctx.fillStyle = fillStyle;
+    ctx.fill();
+  }
+  if (strokeStyle) {
+    ctx.strokeStyle = strokeStyle;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  }
+}
+
+function wrapCanvasLines(ctx, text, maxWidth, maxLines = 3) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return ['—'];
+  const lines = [];
+  let current = words[0];
+
+  for (let i = 1; i < words.length; i += 1) {
+    const candidate = `${current} ${words[i]}`;
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+    } else {
+      lines.push(current);
+      current = words[i];
+      if (lines.length === maxLines - 1) {
+        const rest = [current, ...words.slice(i + 1)].join(' ');
+        let clipped = rest;
+        while (clipped.length > 1 && ctx.measureText(`${clipped}…`).width > maxWidth) {
+          clipped = clipped.slice(0, -1).trimEnd();
+        }
+        lines.push(clipped === rest ? rest : `${clipped}…`);
+        return lines;
+      }
     }
-    const stillMatchesSample =
-      state.studio.dataset?.isSample && state.studio.dataset.sourceRawText === rawInputVal;
-    state.studio.dataset = {
-      ...parsedManual,
-      isSample: Boolean(stillMatchesSample),
-      sampleId: stillMatchesSample ? state.studio.dataset.sampleId : null,
-      sampleName: stillMatchesSample ? state.studio.dataset.sampleName : null,
-      sourceRawText: rawInputVal,
-    };
-    renderComposerDatasetChip();
-    renderRawDataPreview();
-    renderDataAuditTable(parsedManual.profile, [], null);
+  }
+  lines.push(current);
+  return lines.slice(0, maxLines);
+}
+
+function drawFittedText(ctx, text, x, y, maxWidth, baseSize, minSize, fontWeight, fontFamily, color) {
+  let size = baseSize;
+  const clean = String(text || '—');
+  while (size > minSize) {
+    ctx.font = `${fontWeight} ${size}px ${fontFamily}`;
+    if (ctx.measureText(clean).width <= maxWidth) break;
+    size -= 2;
+  }
+  ctx.fillStyle = color;
+  let output = clean;
+  while (output.length > 1 && ctx.measureText(output).width > maxWidth) {
+    output = `${output.slice(0, -2)}…`;
+  }
+  ctx.fillText(output, x, y);
+}
+
+function renderShareableCardCanvas() {
+  const isPulse = state.appMode === 'pulse';
+  const report = isPulse ? state.pulse.lastReport : state.studio.lastReport;
+  if (!report) return null;
+
+  const W = 1080;
+  const H = 1350;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.textBaseline = 'top';
+
+  const sansFont = isPulse ? "'Outfit', 'Figtree', sans-serif" : "'Inter', system-ui, sans-serif";
+  const bodyFont = isPulse ? "'Figtree', sans-serif" : "'Inter', system-ui, sans-serif";
+  const monoFont = isPulse ? "'Space Mono', monospace" : "'JetBrains Mono', monospace";
+
+  // 1. Canvas Backdrop & Frame
+  if (isPulse) {
+    ctx.fillStyle = '#F4F7FB';
+    ctx.fillRect(0, 0, W, H);
+    const glow = ctx.createRadialGradient(180, 90, 20, 180, 90, 520);
+    glow.addColorStop(0, 'rgba(217, 249, 157, 0.42)');
+    glow.addColorStop(1, 'rgba(244, 247, 251, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, 620);
+    fillStrokeRoundRect(ctx, 36, 36, W - 72, H - 72, 32, null, '#111827', 3);
+  } else {
+    ctx.fillStyle = '#111216';
+    ctx.fillRect(0, 0, W, H);
+    const glow = ctx.createRadialGradient(200, 80, 20, 200, 80, 560);
+    glow.addColorStop(0, 'rgba(99, 102, 241, 0.16)');
+    glow.addColorStop(1, 'rgba(17, 18, 22, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, 620);
+    fillStrokeRoundRect(ctx, 36, 36, W - 72, H - 72, 32, null, 'rgba(255,255,255,0.14)', 2);
   }
 
-  if (!state.studio.dataset) {
+  // 2. Brand Header (y = 74..136)
+  fillStrokeRoundRect(ctx, 76, 74, 54, 54, 14, '#2546F0', isPulse ? '#111827' : null, 2.5);
+  ctx.strokeStyle = '#D9F99D';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(92, 88);
+  ctx.lineTo(92, 114);
+  ctx.moveTo(114, 88);
+  ctx.lineTo(114, 114);
+  ctx.moveTo(92, 101);
+  ctx.lineTo(114, 101);
+  ctx.stroke();
+
+  ctx.font = `800 28px ${sansFont}`;
+  ctx.fillStyle = isPulse ? '#111827' : '#F4F4F5';
+  ctx.fillText('HNFZ ANALYST', 146, 76);
+
+  ctx.font = `500 17px ${monoFont}`;
+  ctx.fillStyle = isPulse ? '#4B5563' : '#A1A1AA';
+  ctx.fillText('3-Agent Visual Intelligence', 146, 109);
+
+  const modeBadgeText = isPulse ? 'RADAR · MARKET VIBE' : 'LAB · BEDAH DATA';
+  ctx.font = `700 17px ${monoFont}`;
+  const badgeW = ctx.measureText(modeBadgeText).width + 36;
+  const badgeX = W - 76 - badgeW;
+  fillStrokeRoundRect(
+    ctx,
+    badgeX,
+    82,
+    badgeW,
+    40,
+    20,
+    isPulse ? '#D9F99D' : 'rgba(99, 102, 241, 0.22)',
+    isPulse ? '#111827' : 'rgba(129, 140, 248, 0.5)',
+    2
+  );
+  ctx.fillStyle = isPulse ? '#111827' : '#E0E7FF';
+  ctx.fillText(modeBadgeText, badgeX + 18, 92);
+
+  // 3. Topic & TL;DR Verdict Card (x = 76, y = 158, w = 928, h = 312)
+  if (isPulse) {
+    fillStrokeRoundRect(ctx, 82, 164, 928, 312, 24, '#111827', null, 0);
+    fillStrokeRoundRect(ctx, 76, 158, 928, 312, 24, '#FFFFFF', '#111827', 2.5);
+  } else {
+    fillStrokeRoundRect(ctx, 76, 158, 928, 312, 24, '#181A20', 'rgba(255,255,255,0.12)', 1.5);
+  }
+
+  const statusPill = isPulse
+    ? report.strategist?.marketStatusBadge || 'Pasar Aktif'
+    : `${state.studio.dataset?.filename || 'dataset.csv'} · ${state.studio.dataset?.rows?.length || 0} baris`;
+  ctx.font = `700 16px ${monoFont}`;
+  const spW = Math.min(540, ctx.measureText(statusPill).width + 28);
+  fillStrokeRoundRect(
+    ctx,
+    108,
+    186,
+    spW,
+    34,
+    10,
+    isPulse ? '#E0F2FE' : 'rgba(99,102,241,0.16)',
+    isPulse ? '#111827' : 'rgba(129,140,248,0.35)',
+    1.5
+  );
+  drawFittedText(
+    ctx,
+    statusPill,
+    122,
+    194,
+    spW - 28,
+    16,
+    13,
+    '700',
+    monoFont,
+    isPulse ? '#2546F0' : '#C7D2FE'
+  );
+
+  const topicText = isPulse ? report.question : report.goal;
+  ctx.font = `700 32px ${sansFont}`;
+  ctx.fillStyle = isPulse ? '#111827' : '#FAFAFA';
+  const topicLines = wrapCanvasLines(ctx, topicText, 864, 2);
+  let cursorY = 236;
+  topicLines.forEach((line) => {
+    ctx.fillText(line, 108, cursorY);
+    cursorY += 41;
+  });
+
+  const verdictText = isPulse
+    ? report.strategist?.tldrVerdict || ''
+    : report.strategist?.executiveSummary || '';
+  ctx.font = `500 22px ${bodyFont}`;
+  ctx.fillStyle = isPulse ? '#374151' : '#D4D4D8';
+  const verdictLines = wrapCanvasLines(ctx, verdictText, 864, 3);
+  cursorY += 8;
+  verdictLines.forEach((line) => {
+    if (cursorY <= 430) {
+      ctx.fillText(line, 108, cursorY);
+      cursorY += 31;
+    }
+  });
+
+  // 4. 4-Meter Visual Scorecard (Radar) OR Health + Metrics Grid (Lab) (y = 500..872)
+  ctx.font = `700 17px ${monoFont}`;
+  ctx.fillStyle = isPulse ? '#4B5563' : '#A1A1AA';
+  ctx.fillText(
+    isPulse ? 'SKOR VISUAL PASAR (0–100)' : 'SKOR KESEHATAN DATA & INDIKATOR KUNCI',
+    76,
+    500
+  );
+
+  const meterItems = isPulse
+    ? [
+        {
+          label: 'Momentum Tren',
+          score: report.strategist?.scorecard?.momentum?.score ?? 80,
+          tag: report.strategist?.scorecard?.momentum?.status || 'Kuat',
+          color: '#2546F0',
+        },
+        {
+          label: 'Tingkat Persaingan',
+          score: report.strategist?.scorecard?.competition?.score ?? 65,
+          tag: report.strategist?.scorecard?.competition?.status || 'Moderat',
+          color: '#F43F5E',
+        },
+        {
+          label: 'Potensi Margin',
+          score: report.strategist?.scorecard?.margin?.score ?? 74,
+          tag: report.strategist?.scorecard?.margin?.status || 'Sehat',
+          color: '#0D9488',
+        },
+        {
+          label: 'Ketahanan Tren',
+          score: report.strategist?.scorecard?.longevity?.score ?? 76,
+          tag: report.strategist?.scorecard?.longevity?.status || 'Stabil',
+          color: '#2546F0',
+        },
+      ]
+    : [
+        {
+          label: 'Skor Kesehatan Data',
+          score: report.architect?.healthScore ?? 92,
+          tag: ' Kualitas Skema',
+          color: '#6366F1',
+        },
+        ...(report.strategist?.insights || []).slice(0, 3).map((ins, i) => ({
+          label: ins.title || `Temuan ${i + 1}`,
+          score: ins.impact === 'High' ? 88 : 68,
+          tag: ins.impact === 'High' ? 'Dampak Tinggi' : 'Dampak Sedang',
+          color: i === 0 ? '#2DD4BF' : i === 1 ? '#6366F1' : '#FBBF24',
+        })),
+      ].slice(0, 4);
+
+  meterItems.forEach((m, idx) => {
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const cardX = 76 + col * 476;
+    const cardY = 536 + row * 164;
+    const cardW = 452;
+    const cardH = 142;
+    const safeScore = Math.max(0, Math.min(100, Math.round(Number(m.score) || 72)));
+
+    fillStrokeRoundRect(
+      ctx,
+      cardX,
+      cardY,
+      cardW,
+      cardH,
+      18,
+      isPulse ? '#FFFFFF' : '#181A20',
+      isPulse ? '#111827' : 'rgba(255,255,255,0.11)',
+      isPulse ? 2 : 1.5
+    );
+
+    drawFittedText(
+      ctx,
+      m.label,
+      cardX + 22,
+      cardY + 20,
+      290,
+      20,
+      16,
+      '700',
+      bodyFont,
+      isPulse ? '#111827' : '#F4F4F5'
+    );
+
+    const scoreBadge = `${safeScore}/100`;
+    ctx.font = `700 18px ${monoFont}`;
+    const sbW = ctx.measureText(scoreBadge).width + 20;
+    fillStrokeRoundRect(
+      ctx,
+      cardX + cardW - 22 - sbW,
+      cardY + 16,
+      sbW,
+      30,
+      8,
+      isPulse ? '#D9F99D' : 'rgba(99,102,241,0.2)',
+      isPulse ? '#111827' : 'rgba(129,140,248,0.4)',
+      1.5
+    );
+    ctx.fillStyle = isPulse ? '#111827' : '#E0E7FF';
+    ctx.fillText(scoreBadge, cardX + cardW - 12 - sbW, cardY + 22);
+
+    // Meter Track & Fill
+    const trackX = cardX + 22;
+    const trackY = cardY + 66;
+    const trackW = cardW - 44;
+    fillStrokeRoundRect(
+      ctx,
+      trackX,
+      trackY,
+      trackW,
+      14,
+      7,
+      isPulse ? '#E2E8F0' : 'rgba(255,255,255,0.08)',
+      isPulse ? '#111827' : null,
+      1.2
+    );
+    const fillW = Math.max(14, Math.round((trackW * safeScore) / 100));
+    fillStrokeRoundRect(ctx, trackX, trackY, fillW, 14, 7, m.color, null, 0);
+
+    drawFittedText(
+      ctx,
+      `Status: ${String(m.tag).trim()}`,
+      cardX + 22,
+      cardY + 96,
+      cardW - 44,
+      16,
+      14,
+      '600',
+      monoFont,
+      isPulse ? '#4B5563' : '#A1A1AA'
+    );
+  });
+
+  // 5. 2 Highlight KPI Cards (y = 890..1190)
+  const rawKpis = isPulse
+    ? report.strategist?.heroStats || []
+    : report.strategist?.keyMetrics || [];
+  const topTwoKpis = rawKpis.slice(0, 2);
+
+  topTwoKpis.forEach((kpi, idx) => {
+    const cardX = 76 + idx * 476;
+    const cardY = 890;
+    const cardW = 452;
+    const cardH = 294;
+
+    if (isPulse) {
+      fillStrokeRoundRect(ctx, cardX + 5, cardY + 5, cardW, cardH, 22, '#111827', null, 0);
+      fillStrokeRoundRect(
+        ctx,
+        cardX,
+        cardY,
+        cardW,
+        cardH,
+        22,
+        idx === 0 ? '#D9F99D' : '#E0F2FE',
+        '#111827',
+        2.2
+      );
+    } else {
+      fillStrokeRoundRect(
+        ctx,
+        cardX,
+        cardY,
+        cardW,
+        cardH,
+        22,
+        '#181A20',
+        'rgba(255,255,255,0.12)',
+        1.5
+      );
+    }
+
+    drawFittedText(
+      ctx,
+      kpi.label || `Metrik ${idx + 1}`,
+      cardX + 26,
+      cardY + 26,
+      cardW - 52,
+      20,
+      16,
+      '700',
+      bodyFont,
+      isPulse ? '#111827' : '#A1A1AA'
+    );
+
+    drawFittedText(
+      ctx,
+      kpi.value || '—',
+      cardX + 26,
+      cardY + 74,
+      cardW - 52,
+      44,
+      26,
+      '700',
+      monoFont,
+      isPulse ? '#111827' : '#FAFAFA'
+    );
+
+    const meaning =
+      kpi.artinya ||
+      (isPulse
+        ? 'Indikator utama pergerakan segmen pasar saat ini.'
+        : 'Metrik kuantitatif kunci dari hasil audit dataset.');
+    ctx.font = `500 20px ${bodyFont}`;
+    ctx.fillStyle = isPulse ? '#1F2937' : '#D4D4D8';
+    const meaningLines = wrapCanvasLines(ctx, `Artinya: ${meaning}`, cardW - 52, 4);
+    let mY = cardY + 148;
+    meaningLines.forEach((line) => {
+      if (mY <= cardY + 252) {
+        ctx.fillText(line, cardX + 26, mY);
+        mY += 29;
+      }
+    });
+  });
+
+  // 6. Clean Footer Watermark (y = 1222..1282)
+  ctx.strokeStyle = isPulse ? 'rgba(17,24,39,0.2)' : 'rgba(255,255,255,0.1)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(76, 1220);
+  ctx.lineTo(W - 76, 1220);
+  ctx.stroke();
+
+  const dateLabel = new Date().toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  ctx.font = `500 18px ${bodyFont}`;
+  ctx.fillStyle = isPulse ? '#4B5563' : '#A1A1AA';
+  ctx.fillText(`Dianalisis oleh 3 Agen AI · ${dateLabel}`, 76, 1246);
+
+  const wm = 'hnfzanalyst.github.io';
+  ctx.font = `700 19px ${monoFont}`;
+  const wmW = ctx.measureText(wm).width + 32;
+  const wmX = W - 76 - wmW;
+  fillStrokeRoundRect(
+    ctx,
+    wmX,
+    1236,
+    wmW,
+    38,
+    10,
+    isPulse ? '#111827' : 'rgba(255,255,255,0.08)',
+    null,
+    0
+  );
+  ctx.fillStyle = isPulse ? '#D9F99D' : '#F4F4F5';
+  ctx.fillText(wm, wmX + 16, 1245);
+
+  return canvas;
+}
+
+let showcaseSavedResetTimer = null;
+
+function resetShowcasePngButtons() {
+  if (showcaseSavedResetTimer !== null) {
+    clearTimeout(showcaseSavedResetTimer);
+    showcaseSavedResetTimer = null;
+  }
+  if (dom.btnRadarShowcasePng) {
+    dom.btnRadarShowcasePng.classList.remove('is-saved');
+  }
+  if (dom.radarShowcasePngLabel) {
+    dom.radarShowcasePngLabel.textContent = 'Simpan Kartu (PNG) ✨';
+  }
+  if (dom.btnLabShowcasePng) {
+    dom.btnLabShowcasePng.classList.remove('is-saved');
+  }
+  if (dom.labShowcasePngLabel) {
+    dom.labShowcasePngLabel.textContent = 'Simpan Kartu (PNG) ✨';
+  }
+}
+
+function flashShowcasePngSavedState(isPulse) {
+  resetShowcasePngButtons();
+  const btnEl = isPulse ? dom.btnRadarShowcasePng : dom.btnLabShowcasePng;
+  const labelEl = isPulse ? dom.radarShowcasePngLabel : dom.labShowcasePngLabel;
+  if (btnEl) btnEl.classList.add('is-saved');
+  if (labelEl) labelEl.textContent = '✓ Kartu Tersimpan!';
+  showcaseSavedResetTimer = window.setTimeout(() => {
+    showcaseSavedResetTimer = null;
+    resetShowcasePngButtons();
+  }, 2000);
+}
+
+function handleExportCardPng() {
+  const isPulse = state.appMode === 'pulse';
+  const report = isPulse ? state.pulse.lastReport : state.studio.lastReport;
+  if (!report) {
+    showToast('Jalankan analisis terlebih dahulu sebelum menyimpan kartu PNG.');
+    return;
+  }
+
+  try {
+    const canvas = renderShareableCardCanvas();
+    if (!canvas) {
+      resetShowcasePngButtons();
+      showToast('Gagal menyiapkan kartu PNG.');
+      return;
+    }
+
+    const slugSource = isPulse
+      ? report.question?.slice(0, 28) || 'radar'
+      : state.studio.dataset?.filename?.replace(/\.csv$/i, '') || 'lab';
+    const slug = slugSource
+      .replace(/[^a-zA-Z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .toLowerCase();
+    const filename = `${isPulse ? 'hnfz-radar-card' : 'hnfz-lab-card'}-${slug || 'summary'}.png`;
+
+    const triggerDownload = (href, revoke = false) => {
+      try {
+        const a = document.createElement('a');
+        a.href = href;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        if (revoke) setTimeout(() => URL.revokeObjectURL(href), 500);
+        flashShowcasePngSavedState(isPulse);
+        showToast(`Kartu PNG disimpan (${filename})`);
+      } catch {
+        resetShowcasePngButtons();
+        showToast('Gagal menyimpan kartu PNG.');
+      }
+    };
+
+    if (typeof canvas.toBlob === 'function') {
+      canvas.toBlob((blob) => {
+        if (blob) {
+          triggerDownload(URL.createObjectURL(blob), true);
+        } else {
+          triggerDownload(canvas.toDataURL('image/png'), false);
+        }
+      }, 'image/png');
+    } else {
+      triggerDownload(canvas.toDataURL('image/png'), false);
+    }
+  } catch (err) {
+    console.error('PNG card export error:', err);
+    resetShowcasePngButtons();
+    showToast('Gagal membuat kartu PNG.');
+  }
+}
+
+async function handleLaunchStudioPipeline(overrideRun = null) {
+  const hasOverride =
+    overrideRun &&
+    typeof overrideRun === 'object' &&
+    !(overrideRun instanceof Event) &&
+    overrideRun.dataset;
+
+  let datasetToRun = hasOverride ? overrideRun.dataset : state.studio.dataset;
+  let goalToRun = hasOverride
+    ? String(overrideRun.goal || DEFAULT_LAB_GOAL).trim() || DEFAULT_LAB_GOAL
+    : dom.businessGoalInput.value.trim() || DEFAULT_LAB_GOAL;
+
+  if (!hasOverride) {
+    const rawInputVal = dom.labRawDataInput?.value.trim() || '';
+
+    // Sync manual textarea edits if user pasted/edited text directly
+    if (rawInputVal && (!datasetToRun || datasetToRun.sourceRawText !== rawInputVal)) {
+      const fallbackName = datasetToRun?.isSample ? datasetToRun.filename : 'data_lab.csv';
+      const parsedManual = parseFlexibleLabInput(rawInputVal, fallbackName);
+      if (!parsedManual) {
+        showToast('Format data belum terbaca. Upload file .csv atau tempel tabel/catatan riset.');
+        dom.labRawDataInput?.focus();
+        return;
+      }
+      const stillMatchesSample =
+        datasetToRun?.isSample && datasetToRun.sourceRawText === rawInputVal;
+      datasetToRun = {
+        ...parsedManual,
+        isSample: Boolean(stillMatchesSample),
+        sampleId: stillMatchesSample ? datasetToRun.sampleId : null,
+        sampleName: stillMatchesSample ? datasetToRun.sampleName : null,
+        sourceRawText: rawInputVal,
+      };
+      state.studio.dataset = datasetToRun;
+      renderComposerDatasetChip();
+      renderRawDataPreview();
+      renderDataAuditTable(parsedManual.profile, [], null);
+    }
+  } else {
+    state.studio.dataset = datasetToRun;
+  }
+
+  if (!datasetToRun) {
     showToast('Upload file .csv, tempel data mentah, atau klik salah satu data contoh.');
     dom.labRawDataInput?.focus();
     return;
   }
 
   abortActivePipeline();
+  destroyStudioCharts();
   const controller = new AbortController();
   activeAbortController = controller;
   const runToken = ++activeRunToken;
   const isStale = () => controller.signal.aborted || runToken !== activeRunToken;
 
-  const goal = dom.businessGoalInput.value.trim() || DEFAULT_LAB_GOAL;
+  state.studio.lastRun = {
+    dataset: datasetToRun,
+    goal: goalToRun,
+  };
 
   state.studio.isRunning = true;
   state.studio.lastReport = null;
   syncNavbarButtons();
   dom.btnLaunchPipeline.disabled = true;
-  dom.btnRerunPipeline.disabled = true;
+  dom.btnRerunPipeline.disabled = false;
   dom.launchBtnText.textContent = 'Menganalisis...';
 
   resetStepperAndLogs();
-  showResultsView(goal);
+  showResultsView(goalToRun);
   setPipelineBadge('BERJALAN', 'running');
+  startAgentCursor('studio');
 
   try {
     const result = await runMultiAgentPipeline(
       {
-        dataset: state.studio.dataset,
-        goal,
+        dataset: datasetToRun,
+        goal: goalToRun,
         apiKey: state.apiKey,
         modelName: state.modelName,
         signal: controller.signal,
@@ -2158,20 +4445,30 @@ async function handleLaunchStudioPipeline() {
 
     state.studio.lastReport = {
       ...result,
-      goal,
+      goal: goalToRun,
       routingMode: getRouteBadgeText(),
       modelName: state.modelName,
       completedAt: new Date().toISOString(),
     };
+    state.studio.stepperCompleted = true;
+    state.studio.stepperDetailsExpanded = false;
+    syncStudioStepperCollapseUi();
+    stopAgentCursor();
+    dom.labShareShowcase?.classList.remove('hidden');
     syncNavbarButtons();
     setPipelineBadge('SELESAI', 'done');
+    scheduleReadingProgressSync();
   } catch (err) {
     if (err?.name === 'AbortError' || isStale()) return;
+    stopAgentCursor();
+    dom.labShareShowcase?.classList.add('hidden');
+    hideFloatingNextBtn();
     console.error('Lab pipeline error:', err);
     setPipelineBadge('GANGGUAN', 'error');
     showStudioErrorBanner(err);
   } finally {
     if (runToken === activeRunToken) {
+      stopAgentCursor();
       activeAbortController = null;
       state.studio.isRunning = false;
       dom.btnLaunchPipeline.disabled = false;
@@ -2211,9 +4508,76 @@ function bindEvents() {
     }
   });
 
-  dom.appModePulse.addEventListener('click', () => setAppMode('pulse'));
-  dom.appModeStudio.addEventListener('click', () => setAppMode('studio'));
-  dom.btnExportMd.addEventListener('click', handleExportMarkdown);
+  dom.appModePulse?.addEventListener('click', () => setAppMode('pulse'));
+  dom.appModeStudio?.addEventListener('click', () => setAppMode('studio'));
+  dom.btnExportMd?.addEventListener('click', handleExportMarkdown);
+
+  // Live Telemetry Status Pill & Popover
+  dom.connectionStatusPill?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setStatusPopoverOpen(!state.telemetry.popoverOpen);
+  });
+
+  dom.btnPopoverOpenSettings?.addEventListener('click', () => {
+    setStatusPopoverOpen(false);
+    openSettingsModal();
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!state.telemetry.popoverOpen) return;
+    const clickedInsidePopover = dom.liveStatusPopover?.contains(e.target);
+    const clickedPill = dom.connectionStatusPill?.contains(e.target);
+    if (!clickedInsidePopover && !clickedPill) {
+      setStatusPopoverOpen(false);
+    }
+  });
+
+  window.addEventListener('online', () => {
+    state.telemetry.isOffline = false;
+    syncTelemetryUi();
+    runProxyHealthCheck();
+  });
+  window.addEventListener('offline', () => {
+    state.telemetry.isOffline = true;
+    syncTelemetryUi();
+  });
+
+  // Share Showcase Cards & Contextual Floating CTA Pill
+  dom.btnRadarShowcasePng?.addEventListener('click', () => handleExportCardPng());
+  dom.btnLabShowcasePng?.addEventListener('click', () => handleExportCardPng());
+  dom.btnRadarShowcaseNext?.addEventListener('click', () => resetToNewQuery('pulse'));
+  dom.btnLabShowcaseNext?.addEventListener('click', () => resetToNewQuery('studio'));
+  dom.floatingNextBtn?.addEventListener('click', () => resetToNewQuery(state.appMode));
+
+  // Sticky Quick-Jump Tabs (Sumber tab opens collapsed accordion FIRST before smooth scrolling)
+  dom.resultsQuickTabs?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.quick-jump-btn');
+    if (!btn) return;
+    const targetId = btn.dataset.jumpTarget;
+    const targetEl = targetId ? document.getElementById(targetId) : null;
+    if (!targetEl || targetEl.classList.contains('hidden')) return;
+
+    if (targetId === 'pulse-section-sources') {
+      setPulseSourcesOpen(true);
+    } else if (targetId === 'section-sources') {
+      setStudioSourcesOpen(true);
+    }
+
+    btn.parentElement?.querySelectorAll('.quick-jump-btn').forEach((b) => {
+      b.classList.toggle('is-active', b === btn);
+    });
+    requestAnimationFrame(() => {
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+
+  // Mapped Sources Accordions
+  dom.btnPulseSourcesToggle?.addEventListener('click', () => {
+    setPulseSourcesOpen(!state.pulse.sourcesOpen);
+  });
+  dom.btnStudioSourcesToggle?.addEventListener('click', () => {
+    setStudioSourcesOpen(!state.studio.sourcesOpen);
+  });
 
   // Settings Modal & Error Banner CTAs
   dom.btnOpenSettings.addEventListener('click', openSettingsModal);
@@ -2227,8 +4591,13 @@ function bindEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !dom.settingsModal.classList.contains('hidden')) {
-      closeSettingsModal();
+    if (e.key === 'Escape') {
+      if (state.telemetry.popoverOpen) {
+        setStatusPopoverOpen(false);
+      }
+      if (dom.settingsModal && !dom.settingsModal.classList.contains('hidden')) {
+        closeSettingsModal();
+      }
     }
   });
 
@@ -2268,13 +4637,10 @@ function bindEvents() {
     showToast('Using Free Server (Live · Free)');
   });
 
-  // Pulse Events
-  dom.btnPulseLaunch.addEventListener('click', () => handlePulseLaunch());
-  dom.btnPulseRerun.addEventListener('click', () =>
-    handlePulseLaunch(dom.pulseActiveQuestion.textContent)
-  );
+  // Pulse (Radar) Events
+  dom.btnPulseLaunch?.addEventListener('click', () => handlePulseLaunch());
+  dom.btnPulseRerun?.addEventListener('click', () => resetToNewQuery('pulse'));
   dom.btnPulseBack?.addEventListener('click', () => showPulseEntryView());
-  dom.btnPulseNew.addEventListener('click', () => showPulseEntryView());
 
   dom.pulseQuestionInput.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -2283,21 +4649,29 @@ function bindEvents() {
     }
   });
 
-  document.querySelectorAll('.pulse-prompt-chip').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      const promptText = chip.dataset.pulsePrompt || '';
-      if (promptText) handlePulseLaunch(promptText);
-    });
+  dom.radarCategoryPills?.addEventListener('click', (e) => {
+    const pill = e.target.closest('.radar-cat-pill');
+    if (!pill || !pill.dataset.radarCat) return;
+    selectRadarCategory(pill.dataset.radarCat);
+  });
+
+  dom.radarTopicsGrid?.addEventListener('click', (e) => {
+    const chip = e.target.closest('.pulse-prompt-chip');
+    if (!chip) return;
+    const promptText = chip.dataset.pulsePrompt || '';
+    if (promptText) handlePulseLaunch(promptText);
+  });
+
+  dom.pulseStepperCollapsed?.addEventListener('click', () => {
+    state.pulse.stepperDetailsExpanded = !state.pulse.stepperDetailsExpanded;
+    syncPulseStepperCollapseUi();
   });
 
   dom.btnPulseLogs.addEventListener('click', () => setPulseLogsOpen(!state.pulse.logsOpen));
-  dom.btnPulseDeepdive.addEventListener('click', () =>
-    setPulseDeepDiveOpen(!state.pulse.deepDiveOpen)
-  );
 
-  document.querySelectorAll('.pulse-dd-tab').forEach((tab) => {
+  document.querySelectorAll('.pulse-drawer-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
-      if (tab.dataset.pulseTab) switchPulseDeepDiveTab(tab.dataset.pulseTab);
+      if (tab.dataset.pulseDrawerTab) switchPulseDrawerTab(tab.dataset.pulseDrawerTab);
     });
   });
 
@@ -2306,10 +4680,10 @@ function bindEvents() {
       const id = btn.dataset.pulseCopy;
       const payload = id ? state.pulse.agentPayloads[id] : null;
       if (!payload) {
-        showToast('No JSON payload yet.');
+        showToast('Belum ada data JSON agen.');
         return;
       }
-      copyText(JSON.stringify(payload, null, 2), 'Copied JSON');
+      copyText(JSON.stringify(payload, null, 2), 'JSON berhasil disalin');
     });
   });
 
@@ -2392,19 +4766,20 @@ function bindEvents() {
     }
   });
 
-  dom.btnLaunchPipeline.addEventListener('click', handleLaunchStudioPipeline);
-  dom.btnRerunPipeline.addEventListener('click', handleLaunchStudioPipeline);
+  dom.btnLaunchPipeline?.addEventListener('click', () => handleLaunchStudioPipeline());
+  dom.btnRerunPipeline?.addEventListener('click', () => resetToNewQuery('studio'));
   dom.btnStudioBack?.addEventListener('click', () => showEntryView());
-  dom.btnNewAnalysis.addEventListener('click', () => showEntryView({ clearInputs: true }));
+
+  dom.studioStepperCollapsed?.addEventListener('click', () => {
+    state.studio.stepperDetailsExpanded = !state.studio.stepperDetailsExpanded;
+    syncStudioStepperCollapseUi();
+  });
 
   dom.btnToggleLogs.addEventListener('click', () => setLogsOpen(!state.studio.logsOpen));
-  dom.btnToggleWorkbench.addEventListener('click', () =>
-    setWorkbenchOpen(!state.studio.workbenchOpen)
-  );
 
-  document.querySelectorAll('.workbench-tab').forEach((tabBtn) => {
+  document.querySelectorAll('.studio-drawer-tab').forEach((tabBtn) => {
     tabBtn.addEventListener('click', () => {
-      if (tabBtn.dataset.wbTab) switchWorkbenchTab(tabBtn.dataset.wbTab);
+      if (tabBtn.dataset.studioDrawerTab) switchStudioDrawerTab(tabBtn.dataset.studioDrawerTab);
     });
   });
 
@@ -2436,6 +4811,8 @@ function handlePopState(e) {
 
   pushedResultsHistoryDepth = Math.max(0, pushedResultsHistoryDepth - 1);
   abortActivePipeline();
+  setStatusPopoverOpen(false);
+  hideFloatingNextBtn();
 
   const targetMode = e.state?.appMode === 'studio' ? 'studio' : state.appMode;
   if (targetMode !== state.appMode) {
@@ -2452,12 +4829,14 @@ function handlePopState(e) {
   } else if (state.appMode === 'pulse' && state.pulse.lastReport) {
     dom.pulseViewEntry.classList.add('hidden');
     dom.pulseViewResults.classList.remove('hidden');
+    dom.radarShareShowcase?.classList.remove('hidden');
     triggerViewCrossfade(dom.pulseViewResults);
     observeReveals(dom.pulseViewResults);
     syncReadingProgress();
   } else if (state.appMode === 'studio' && state.studio.lastReport) {
     dom.viewEntry.classList.add('hidden');
     dom.viewResults.classList.remove('hidden');
+    dom.labShareShowcase?.classList.remove('hidden');
     triggerViewCrossfade(dom.viewResults);
     observeReveals(dom.viewResults);
     syncReadingProgress();
@@ -2475,11 +4854,20 @@ function init() {
   window.history.replaceState({ appMode: 'pulse', view: 'entry' }, '');
   window.addEventListener('popstate', handlePopState);
   window.addEventListener('scroll', scheduleReadingProgressSync, { passive: true });
-  window.addEventListener('resize', scheduleReadingProgressSync, { passive: true });
+  window.addEventListener(
+    'resize',
+    () => {
+      if (state.telemetry.popoverOpen) positionStatusPopover();
+      scheduleReadingProgressSync();
+    },
+    { passive: true }
+  );
+  selectRadarCategory('ide-bisnis', { initialRender: true });
   setAppMode('pulse', { fromPopState: true, initialLoad: true });
   resetLabInputs({ silent: true });
   bindEvents();
   refreshIcons();
+  runProxyHealthCheck();
   setTimeout(() => {
     document.body.classList.remove('is-initial-load');
   }, 2100);

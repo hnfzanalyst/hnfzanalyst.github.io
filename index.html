@@ -132,12 +132,6 @@
               <span class="sr-only">Hnfz Analyst</span>
             </a>
           </h1>
-          <span
-            id="active-model-pill"
-            class="nav-model-pill hidden xl:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono whitespace-nowrap shrink-0 tabular-nums"
-          >
-            gemini-3-flash-preview
-          </span>
         </div>
 
         <!-- Prominent Mode Switcher: [ Radar ] | [ Lab ] -->
@@ -165,23 +159,31 @@
         </div>
       </div>
 
-      <!-- Row 2 on mobile / Right on desktop: Live Status Pill + Export .md + Settings -->
+      <!-- Row 2 on mobile / Right on desktop: Live Telemetry Pill + Export .md + Settings -->
       <div class="nav-row-secondary w-full sm:w-auto flex items-center justify-between sm:justify-end gap-1.5 sm:gap-2 shrink-0">
-        <span
+        <button
+          type="button"
           id="connection-status-pill"
-          class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-mono font-bold whitespace-nowrap shrink-0"
-          title="Status koneksi server Gemini API"
+          aria-expanded="false"
+          aria-haspopup="dialog"
+          aria-controls="live-status-popover"
+          class="telemetry-status-pill inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-mono font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+          title="Klik untuk melihat status koneksi &amp; latensi server"
         >
-          <span id="connection-status-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-          <span id="connection-status-text">Live &middot; Free</span>
-        </span>
+          <span id="connection-beacon" class="live-beacon" data-beacon="live" aria-hidden="true">
+            <span class="live-beacon-ping"></span>
+            <span class="live-beacon-core"></span>
+          </span>
+          <span id="connection-status-text" class="tabular-nums">Live &middot; Free</span>
+          <span class="telemetry-chevron text-[9px] opacity-70" aria-hidden="true">&#9662;</span>
+        </button>
 
         <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             id="btn-export-md"
             disabled
-            class="nav-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-medium whitespace-nowrap shrink-0"
+            class="nav-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
             title="Ekspor laporan analisis ke Markdown (.md)"
           >
             <i data-lucide="download" class="w-3.5 h-3.5 opacity-70"></i>
@@ -199,6 +201,55 @@
             <span>Settings</span>
           </button>
         </div>
+      </div>
+    </div>
+
+    <!-- Sticky Quick-Jump Tabs Bar (Active Only in Results View) -->
+    <div id="results-quick-tabs" class="quick-tabs-bar hidden">
+      <div class="max-w-6xl mx-auto px-3 sm:px-6">
+        <nav
+          id="quick-tabs-radar"
+          class="quick-tabs-strip flex items-center gap-1.5 py-1.5 overflow-x-auto"
+          aria-label="Navigasi cepat bagian hasil Radar"
+        >
+          <button type="button" data-jump-target="pulse-section-vibe" class="quick-jump-btn is-active">
+            Skor
+          </button>
+          <button type="button" data-jump-target="pulse-section-charts" class="quick-jump-btn">
+            Grafik
+          </button>
+          <button type="button" data-jump-target="pulse-section-reality" class="quick-jump-btn">
+            Peluang vs Risiko
+          </button>
+          <button type="button" data-jump-target="pulse-section-playbook" class="quick-jump-btn">
+            Playbook
+          </button>
+          <button type="button" data-jump-target="pulse-section-sources" class="quick-jump-btn">
+            Sumber
+          </button>
+        </nav>
+
+        <nav
+          id="quick-tabs-lab"
+          class="quick-tabs-strip hidden flex items-center gap-1.5 py-1.5 overflow-x-auto"
+          aria-label="Navigasi cepat bagian hasil Lab"
+        >
+          <button type="button" data-jump-target="section-verdict" class="quick-jump-btn is-active">
+            Ringkasan
+          </button>
+          <button type="button" data-jump-target="section-charts" class="quick-jump-btn">
+            Grafik &amp; Tabel
+          </button>
+          <button type="button" data-jump-target="section-insights" class="quick-jump-btn">
+            Temuan
+          </button>
+          <button type="button" data-jump-target="section-recommendations" class="quick-jump-btn">
+            Aksi
+          </button>
+          <button type="button" data-jump-target="section-sources" class="quick-jump-btn">
+            Sumber
+          </button>
+        </nav>
       </div>
     </div>
 
@@ -234,7 +285,7 @@
         <textarea
           id="pulse-question-input"
           rows="3"
-          placeholder="Tanya apa aja... misal: Status produk pensil di Indonesia sekarang gimana?"
+          placeholder="Tanya apa aja... misal: Bisnis lapangan Padel di Indonesia tren jangka panjang atau FOMO?"
           class="w-full bg-transparent border-0 outline-none text-sm sm:text-base text-[#111827] placeholder-slate-400 resize-none leading-relaxed"
         ></textarea>
 
@@ -253,7 +304,7 @@
         </div>
       </div>
 
-      <!-- Popular Topics (1-Click Launch) -->
+      <!-- Popular Topics with 4 Category Filter Pills -->
       <div class="mt-8 sm:mt-9 space-y-3.5">
         <div class="hero-seq-label flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 px-1">
           <h3 class="text-[14px] sm:text-[15px] font-bold text-[#111827] tracking-tight m-0">
@@ -264,23 +315,76 @@
           </span>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="hero-seq-label flex flex-wrap items-center justify-between gap-2 px-0.5">
+          <div
+            id="radar-category-pills"
+            class="flex flex-wrap items-center gap-1.5 sm:gap-2"
+            role="tablist"
+            aria-label="Filter kategori topik populer"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected="true"
+              data-radar-cat="ide-bisnis"
+              class="radar-cat-pill is-active cursor-pointer"
+            >
+              <span>Ide Bisnis</span>
+              <span class="cat-shuffle-icon" aria-hidden="true">&#8635;</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              data-radar-cat="cek-hype"
+              class="radar-cat-pill cursor-pointer"
+            >
+              <span>Cek Hype</span>
+              <span class="cat-shuffle-icon" aria-hidden="true">&#8635;</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              data-radar-cat="komparasi"
+              class="radar-cat-pill cursor-pointer"
+            >
+              <span>Komparasi</span>
+              <span class="cat-shuffle-icon" aria-hidden="true">&#8635;</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              data-radar-cat="riset-kuliah"
+              class="radar-cat-pill cursor-pointer"
+            >
+              <span>Riset Kuliah</span>
+              <span class="cat-shuffle-icon" aria-hidden="true">&#8635;</span>
+            </button>
+          </div>
+          <span class="text-[11px] text-[#4B5563] px-0.5">
+            &#8635; Klik lagi kategori aktif untuk acak topik
+          </span>
+        </div>
+
+        <div id="radar-topics-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <button
             type="button"
-            data-pulse-prompt="Status produk pensil di Indonesia sekarang gimana?"
+            data-pulse-prompt="Peluang bisnis lapangan Padel &amp; komunitas lari di kota besar Indonesia 2026"
             class="hero-seq-card-1 pulse-prompt-chip bento-flat bento-interactive rounded-xl p-3.5 text-left cursor-pointer"
           >
             <span class="inline-block text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#D9F99D] border border-[#111827] text-[#111827] mb-2">
-              Stationery ID
+              Olahraga &amp; Komunitas
             </span>
             <p class="text-xs sm:text-[13px] font-semibold text-[#111827] leading-snug">
-              Status produk pensil di Indonesia sekarang gimana?
+              Bisnis lapangan Padel &amp; komunitas lari di 2026
             </p>
           </button>
 
           <button
             type="button"
-            data-pulse-prompt="Tren bisnis matcha &amp; kopi susu lokal di 2026"
+            data-pulse-prompt="Peluang kedai matcha lokal &amp; kopi susu literan di area kampus dan perkantoran 2026"
             class="hero-seq-card-2 pulse-prompt-chip bento-flat bento-interactive rounded-xl p-3.5 text-left cursor-pointer"
           >
             <span class="inline-block text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#CCFBF1] border border-[#111827] text-[#111827] mb-2">
@@ -293,14 +397,14 @@
 
           <button
             type="button"
-            data-pulse-prompt="Pasar gaming gear budget di kalangan Gen Z"
+            data-pulse-prompt="Peluang usaha jasa admin AI &amp; produksi video pendek untuk UMKM lokal"
             class="hero-seq-card-3 pulse-prompt-chip bento-flat bento-interactive rounded-xl p-3.5 text-left cursor-pointer"
           >
             <span class="inline-block text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-[#E0F2FE] border border-[#111827] text-[#111827] mb-2">
-              Tech &amp; Gen Z
+              Jasa &amp; UMKM
             </span>
             <p class="text-xs sm:text-[13px] font-semibold text-[#111827] leading-snug">
-              Pasar gaming gear budget di kalangan Gen Z
+              Side hustle jasa AI &amp; konten pendek untuk UMKM
             </p>
           </button>
         </div>
@@ -308,8 +412,8 @@
     </section>
 
     <!-- Radar State 2: Progressive Results Workspace -->
-    <main id="pulse-view-results" class="hidden max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-      <!-- Compact Top Question & Stepper Bar -->
+    <main id="pulse-view-results" class="results-workspace-pad hidden max-w-6xl mx-auto px-4 sm:px-6 pt-5 sm:pt-6 space-y-5">
+      <!-- Compact Top Question & Auto-Collapsing Stepper Card -->
       <div data-scroll-reveal class="scroll-reveal bento-card rounded-2xl overflow-hidden">
         <div class="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-3 min-w-0 flex-1 basis-full sm:basis-auto">
@@ -345,22 +449,32 @@
             <button
               type="button"
               id="btn-pulse-rerun"
+              title="Mulai pertanyaan baru dengan kotak input bersih"
               class="tactile-btn px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#EEF2F8] border border-[#111827] text-xs font-semibold text-[#111827] cursor-pointer"
             >
               Ulangi
             </button>
-            <button
-              type="button"
-              id="btn-pulse-new"
-              class="btn-pulse-primary px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
-            >
-              + Tanya Lagi
-            </button>
           </div>
         </div>
 
-        <!-- Compact 3-Agent Progress Strip -->
-        <div class="px-4 sm:px-5 py-3 grid grid-cols-1 md:grid-cols-3 gap-2.5 bg-white">
+        <!-- 1-Line Auto-Collapsed Summary Bar (Shown Automatically When COMPLETE) -->
+        <button
+          type="button"
+          id="pulse-stepper-collapsed"
+          class="hidden w-full px-4 sm:px-5 py-2 bg-[#F4F7FB] hover:bg-[#E0F2FE]/60 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+        >
+          <span class="inline-flex items-center gap-2 text-xs font-semibold text-[#111827]">
+            <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#D9F99D] border border-[#111827] text-[10px] font-bold text-[#111827]">&check;</span>
+            <span>3 Agen Selesai</span>
+            <span class="hidden sm:inline text-[#4B5563] font-normal">&middot; Trend Scout, Vibe Strategist &amp; Storyteller</span>
+          </span>
+          <span id="pulse-stepper-toggle-text" class="text-[11px] font-mono font-bold text-[#2546F0] shrink-0">
+            Lihat Detail &#9662;
+          </span>
+        </button>
+
+        <!-- Full 3-Agent Progress Strip (Visible While RUNNING or Toggled Open) -->
+        <div id="pulse-stepper-rows" class="px-4 sm:px-5 py-3 grid grid-cols-1 md:grid-cols-3 gap-2.5 bg-white">
           <div
             id="pulse-step-1"
             data-pulse-agent="pulse-1"
@@ -385,7 +499,7 @@
           >
             <div class="min-w-0">
               <span class="text-[10px] font-mono text-[#4B5563]">02 &middot; VIBE STRATEGIST</span>
-              <p class="text-xs font-bold text-[#111827] truncate">Verdict &amp; Peluang</p>
+              <p class="text-xs font-bold text-[#111827] truncate">Skor, Verdict &amp; Playbook</p>
             </div>
             <span class="pulse-step-status inline-flex items-center gap-1.5 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-white border border-[#111827]/25 text-[#111827] shrink-0">
               IDLE
@@ -401,7 +515,7 @@
           >
             <div class="min-w-0">
               <span class="text-[10px] font-mono text-[#4B5563]">03 &middot; STORYTELLER</span>
-              <p class="text-xs font-bold text-[#111827] truncate">Visual Breakdown</p>
+              <p class="text-xs font-bold text-[#111827] truncate">Grafik Adaptif</p>
             </div>
             <span class="pulse-step-status inline-flex items-center gap-1.5 text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-white border border-[#111827]/25 text-[#111827] shrink-0">
               IDLE
@@ -410,16 +524,62 @@
           </div>
         </div>
 
-        <!-- Tucked-away Agent Logs Drawer -->
-        <div id="pulse-logs-drawer" class="hidden border-t border-slate-200 bg-[#111827] p-4">
-          <div
-            id="pulse-log-stream"
-            class="h-32 overflow-y-auto font-mono text-[11px] leading-relaxed text-slate-300 space-y-1 tabular-nums"
-          ></div>
+        <!-- Tucked-away Log Agen + Raw JSON Drawer -->
+        <div id="pulse-logs-drawer" class="hidden border-t border-slate-200 bg-[#111827] text-slate-200">
+          <div class="px-4 py-2 border-b border-slate-800 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2" role="tablist">
+              <button
+                type="button"
+                data-pulse-drawer-tab="logs"
+                class="pulse-drawer-tab px-2.5 py-1 rounded-md text-[11px] font-mono font-bold bg-[#2546F0] text-white cursor-pointer"
+              >
+                Log Eksekusi
+              </button>
+              <button
+                type="button"
+                data-pulse-drawer-tab="json"
+                class="pulse-drawer-tab px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold text-slate-400 hover:text-white cursor-pointer"
+              >
+                Raw JSON
+              </button>
+            </div>
+            <span id="pulse-deepdive-meta" class="text-[11px] font-mono text-slate-400 truncate"></span>
+          </div>
+
+          <div id="pulse-drawer-panel-logs" class="p-4">
+            <div
+              id="pulse-log-stream"
+              class="h-32 overflow-y-auto font-mono text-[11px] leading-relaxed text-slate-300 space-y-1 tabular-nums"
+            ></div>
+          </div>
+
+          <div id="pulse-drawer-panel-json" class="hidden p-4 space-y-3 max-h-80 overflow-y-auto">
+            <div class="rounded-lg border border-slate-700 bg-slate-900/90 overflow-hidden">
+              <div class="px-3 py-1.5 border-b border-slate-800 flex items-center justify-between text-[11px] font-mono text-slate-400">
+                <span>Agent 01 &middot; Trend Scout</span>
+                <button type="button" data-pulse-copy="pulse-1" class="pulse-copy-json font-bold text-[#D9F99D] hover:underline cursor-pointer">Salin JSON</button>
+              </div>
+              <pre id="pulse-json-1" class="p-3 max-h-40 overflow-auto font-mono text-[11px] text-slate-200">// Pending</pre>
+            </div>
+            <div class="rounded-lg border border-slate-700 bg-slate-900/90 overflow-hidden">
+              <div class="px-3 py-1.5 border-b border-slate-800 flex items-center justify-between text-[11px] font-mono text-slate-400">
+                <span>Agent 02 &middot; Vibe Strategist</span>
+                <button type="button" data-pulse-copy="pulse-2" class="pulse-copy-json font-bold text-[#D9F99D] hover:underline cursor-pointer">Salin JSON</button>
+              </div>
+              <pre id="pulse-json-2" class="p-3 max-h-40 overflow-auto font-mono text-[11px] text-slate-200">// Pending</pre>
+            </div>
+            <div class="rounded-lg border border-slate-700 bg-slate-900/90 overflow-hidden">
+              <div class="px-3 py-1.5 border-b border-slate-800 flex items-center justify-between text-[11px] font-mono text-slate-400">
+                <span>Agent 03 &middot; Visual Storyteller</span>
+                <button type="button" data-pulse-copy="pulse-3" class="pulse-copy-json font-bold text-[#D9F99D] hover:underline cursor-pointer">Salin JSON</button>
+              </div>
+              <pre id="pulse-json-3" class="p-3 max-h-40 overflow-auto font-mono text-[11px] text-slate-200">// Pending</pre>
+            </div>
+          </div>
         </div>
       </div>
 
-      <!-- Graceful Inline Rate-Limit / Connection Error Banner (Pulse) -->
+      <!-- Graceful Inline Rate-Limit / Connection Error Banner (Radar) -->
       <div
         id="pulse-error-banner"
         class="hidden bento-card rounded-2xl p-4 sm:p-5 bg-[#FFE4E6] flex flex-wrap items-center justify-between gap-3"
@@ -446,37 +606,54 @@
         </p>
       </div>
 
-      <!-- LEVEL 1: Instant Vibe Check -->
-      <section id="pulse-section-vibe" class="hidden space-y-4">
-        <div data-scroll-reveal class="scroll-reveal bento-card rounded-2xl p-5 sm:p-6 bg-[#E0F2FE]/55 space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-[#2546F0]">
-              TL;DR Verdict
-            </span>
-            <span
-              id="pulse-market-status"
-              class="px-3 py-1 rounded-full bg-[#D9F99D] border-[1.5px] border-[#111827] font-mono text-xs font-bold text-[#111827]"
-            ></span>
+      <!-- LEVEL 1: Instant Verdict + 4-Meter Visual Scorecard + 4 Hero Stats -->
+      <section id="pulse-section-vibe" class="jump-anchor hidden space-y-4">
+        <div data-scroll-reveal class="scroll-reveal bento-card rounded-2xl p-5 sm:p-6 bg-white space-y-5">
+          <div class="space-y-2.5 pb-4 border-b border-slate-200">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-[#2546F0]">
+                TL;DR Verdict &amp; Skor Pasar
+              </span>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span
+                  id="pulse-live-web-pill"
+                  class="hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#ECFDF5] border-[1.5px] border-[#111827] font-mono text-[11px] font-bold text-[#065F46]"
+                ></span>
+                <span
+                  id="pulse-market-status"
+                  class="px-3 py-1 rounded-full bg-[#D9F99D] border-[1.5px] border-[#111827] font-mono text-xs font-bold text-[#111827]"
+                ></span>
+              </div>
+            </div>
+            <p id="pulse-tldr-text" class="pulse-heading text-base sm:text-xl font-bold text-[#111827] leading-snug"></p>
           </div>
-          <p id="pulse-tldr-text" class="pulse-heading text-base sm:text-xl font-bold text-[#111827] leading-snug"></p>
+
+          <!-- 4-Meter Visual Scorecard -->
+          <div id="pulse-scorecard-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
         </div>
 
-        <!-- 4 Hero Stat Bento Tiles (with "Artinya:" micro-cues) -->
+        <!-- 4 Hero Stat Bento Tiles (with concise "Artinya:" micro-cues) -->
         <div id="pulse-stats-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
       </section>
 
-      <!-- LEVEL 2: Visual Breakdown -->
-      <section id="pulse-section-charts" class="hidden space-y-3">
+      <!-- LEVEL 2: Adaptive Visual Charts (Line vs Horizontal Bar + Insight Headline) -->
+      <section id="pulse-section-charts" class="jump-anchor hidden space-y-3">
         <div class="flex items-center justify-between px-0.5">
           <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[#4B5563]">
-            Visual Breakdown
+            Grafik &amp; Sinyal Visual
           </h2>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div data-scroll-reveal class="scroll-reveal bento-card rounded-2xl p-5 flex flex-col">
-            <div class="mb-4 space-y-1">
-              <h3 id="pulse-chart-primary-title" class="text-base font-bold text-[#111827]"></h3>
+            <div class="mb-4 space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span
+                  id="pulse-chart-primary-pill"
+                  class="inline-block px-2.5 py-0.5 rounded-full bg-[#D9F99D] border border-[#111827] font-mono text-[10px] font-bold text-[#111827]"
+                ></span>
+              </div>
+              <h3 id="pulse-chart-primary-title" class="text-base font-bold text-[#111827] leading-snug"></h3>
               <p id="pulse-chart-primary-caption" class="text-xs text-[#4B5563] leading-relaxed"></p>
             </div>
             <div class="relative h-72 sm:h-80 w-full">
@@ -485,8 +662,14 @@
           </div>
 
           <div data-scroll-reveal style="--reveal-delay: 80ms" class="scroll-reveal bento-card rounded-2xl p-5 flex flex-col">
-            <div class="mb-4 space-y-1">
-              <h3 id="pulse-chart-secondary-title" class="text-base font-bold text-[#111827]"></h3>
+            <div class="mb-4 space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span
+                  id="pulse-chart-secondary-pill"
+                  class="inline-block px-2.5 py-0.5 rounded-full bg-[#E0F2FE] border border-[#111827] font-mono text-[10px] font-bold text-[#111827]"
+                ></span>
+              </div>
+              <h3 id="pulse-chart-secondary-title" class="text-base font-bold text-[#111827] leading-snug"></h3>
               <p id="pulse-chart-secondary-caption" class="text-xs text-[#4B5563] leading-relaxed"></p>
             </div>
             <div class="relative h-72 sm:h-80 w-full">
@@ -496,127 +679,121 @@
         </div>
       </section>
 
-      <!-- LEVEL 3: Quick Reality Check -->
-      <section id="pulse-section-reality" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <!-- LEVEL 3: Peluang vs Risiko -->
+      <section id="pulse-section-reality" class="jump-anchor hidden grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div data-scroll-reveal class="scroll-reveal bento-card rounded-2xl overflow-hidden flex flex-col">
           <div class="px-5 py-3.5 bg-[#D9F99D] border-b-[1.5px] border-[#111827] flex items-center justify-between">
-            <h2 class="text-sm font-bold text-[#111827]">Yang Lagi Naik (Peluang)</h2>
-            <span class="text-[11px] font-mono font-bold text-[#111827]">OPPORTUNITY</span>
+            <h2 class="text-sm font-bold text-[#111827]">Peluang Utama</h2>
+            <span class="text-[11px] font-mono font-bold text-[#111827]">PELUANG</span>
           </div>
           <div id="pulse-opportunities-list" class="divide-y divide-slate-200 bg-white flex-1"></div>
         </div>
 
         <div data-scroll-reveal style="--reveal-delay: 80ms" class="scroll-reveal bento-card rounded-2xl overflow-hidden flex flex-col">
           <div class="px-5 py-3.5 bg-[#FFE4E6] border-b-[1.5px] border-[#111827] flex items-center justify-between">
-            <h2 class="text-sm font-bold text-[#111827]">Yang Perlu Diwaspadai (Tantangan)</h2>
-            <span class="text-[11px] font-mono font-bold text-[#F43F5E]">WATCHOUT</span>
+            <h2 class="text-sm font-bold text-[#111827]">Risiko &amp; Tantangan</h2>
+            <span class="text-[11px] font-mono font-bold text-[#F43F5E]">RISIKO</span>
           </div>
           <div id="pulse-challenges-list" class="divide-y divide-slate-200 bg-white flex-1"></div>
         </div>
       </section>
 
-      <!-- LEVEL 4: Deep Dive & Technical Specs (Collapsed by Default) -->
-      <section id="pulse-section-deepdive" data-scroll-reveal class="scroll-reveal bento-flat rounded-2xl overflow-hidden">
-        <button
-          type="button"
-          id="btn-pulse-deepdive"
-          aria-expanded="false"
-          class="w-full px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-left bg-[#EEF2F8] hover:bg-[#E0F2FE]/70 transition-colors cursor-pointer"
-        >
-          <div class="flex flex-wrap items-center gap-2.5">
-            <span class="pulse-heading text-sm font-bold text-[#111827]">Deep Dive &amp; Technical Specs</span>
-            <span
-              id="pulse-deepdive-meta"
-              class="text-[11px] font-mono px-2 py-0.5 rounded bg-white border border-[#111827]/25 text-[#4B5563] tabular-nums"
+      <!-- LEVEL 4: Actionable Playbook -->
+      <section id="pulse-section-playbook" class="jump-anchor hidden space-y-3">
+        <div class="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
+          <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[#4B5563]">
+            Playbook Eksekusi Taktis
+          </h2>
+          <span class="text-xs text-[#4B5563]">3 langkah konkret yang bisa langsung diuji</span>
+        </div>
+        <div id="pulse-playbook-grid" class="grid grid-cols-1 md:grid-cols-3 gap-3.5"></div>
+      </section>
+
+      <!-- Share Showcase Bento Card (Radar — Visible ONLY When COMPLETE) -->
+      <section id="radar-share-showcase" class="share-showcase-card hidden rounded-2xl p-5 sm:p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div class="flex items-start sm:items-center gap-4 min-w-0">
+            <!-- Decorative 4:5 Mini Card Visual Preview -->
+            <div class="mini-card-preview shrink-0" aria-hidden="true">
+              <div class="mini-card-top">
+                <span class="mini-card-brand">HNFZ</span>
+                <span class="mini-card-ratio">4:5</span>
+              </div>
+              <div class="mini-card-title-line"></div>
+              <div class="mini-card-bars">
+                <span class="mini-bar mini-bar-1"></span>
+                <span class="mini-bar mini-bar-2"></span>
+                <span class="mini-bar mini-bar-3"></span>
+              </div>
+              <div class="mini-card-kpis">
+                <span></span>
+                <span></span>
+              </div>
+            </div>
+
+            <div class="space-y-1.5 min-w-0">
+              <span class="share-showcase-eyebrow inline-block font-mono text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded">
+                Kartu Ringkasan 1080&times;1350
+              </span>
+              <h3 class="pulse-heading text-base sm:text-xl font-bold text-[#111827] leading-snug">
+                Share Hasil Analisis Kamu Hari Ini Yuk!
+              </h3>
+              <p class="text-xs sm:text-sm text-[#374151] leading-relaxed max-w-xl">
+                Otomatis jadi kartu ringkasan estetik 4:5 siap kirim ke WhatsApp, Story, atau presentasi.
+              </p>
+            </div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0 w-full sm:w-auto">
+            <button
+              type="button"
+              id="btn-radar-showcase-png"
+              class="btn-showcase-primary inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
             >
-              Segment Table &middot; Methodology &middot; Agent JSON
+              <i data-lucide="image-down" class="w-4 h-4 shrink-0"></i>
+              <span id="radar-showcase-png-label">Simpan Kartu (PNG) &#10024;</span>
+            </button>
+            <button
+              type="button"
+              id="btn-radar-showcase-next"
+              class="btn-showcase-secondary inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
+            >
+              <span>+ Tanya Topik Lain &rarr;</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- LEVEL 5: Collapsible Mapped "Sumber & Basis Data" Accordion (Collapsed by Default) -->
+      <section id="pulse-section-sources" class="jump-anchor hidden pb-4">
+        <div class="sources-accordion-card rounded-2xl overflow-hidden">
+          <button
+            type="button"
+            id="btn-pulse-sources-toggle"
+            aria-expanded="false"
+            aria-controls="pulse-sources-body"
+            class="sources-accordion-toggle w-full px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 text-left cursor-pointer"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <span
+                id="pulse-sources-badge"
+                class="sources-accordion-badge font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded"
+              >
+                Transparansi Data
+              </span>
+              <span id="pulse-sources-title" class="text-xs sm:text-sm font-bold">
+                Sumber &amp; Basis Data (0 acuan)
+              </span>
+            </div>
+            <span id="pulse-sources-chevron" class="sources-accordion-cta text-xs font-mono font-bold shrink-0">
+              Lihat detail &#9662;
             </span>
-          </div>
-          <span class="inline-flex items-center gap-1.5 text-xs font-bold text-[#111827]">
-            <span id="pulse-deepdive-label">Buka Detail</span>
-            <i data-lucide="chevron-down" id="pulse-deepdive-chevron" class="w-4 h-4 transition-transform"></i>
-          </span>
-        </button>
-
-        <div id="pulse-deepdive-body" class="hidden border-t-[1.5px] border-[#111827] bg-white">
-          <div class="px-5 border-b border-slate-200 flex items-center gap-6 overflow-x-auto" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected="true"
-              data-pulse-tab="segments"
-              class="pulse-dd-tab py-3 text-xs font-bold whitespace-nowrap border-b-2 border-[#2546F0] text-[#111827]"
-            >
-              Segment &amp; Pricing
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected="false"
-              data-pulse-tab="methodology"
-              class="pulse-dd-tab py-3 text-xs font-semibold whitespace-nowrap border-b-2 border-transparent text-[#4B5563] hover:text-[#111827]"
-            >
-              Methodology &amp; Players
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected="false"
-              data-pulse-tab="json"
-              class="pulse-dd-tab py-3 text-xs font-semibold whitespace-nowrap border-b-2 border-transparent text-[#4B5563] hover:text-[#111827]"
-            >
-              Raw Agent JSON
-            </button>
-          </div>
-
-          <div id="pulse-dd-segments" class="pulse-dd-panel overflow-x-auto">
-            <table class="w-full text-left border-collapse text-xs">
-              <thead class="bg-[#F4F7FB] border-b border-slate-200 text-[11px] font-mono text-[#4B5563]">
-                <tr>
-                  <th class="px-4 py-2.5">Segment</th>
-                  <th class="px-4 py-2.5">Price Range</th>
-                  <th class="px-4 py-2.5">Target Buyer</th>
-                  <th class="px-4 py-2.5">Trend</th>
-                  <th class="px-4 py-2.5 text-right">Share</th>
-                </tr>
-              </thead>
-              <tbody id="pulse-segment-table-body" class="divide-y divide-slate-200 text-[#111827]"></tbody>
-            </table>
-          </div>
-
-          <div id="pulse-dd-methodology" class="pulse-dd-panel hidden p-5 space-y-4">
-            <div>
-              <h4 class="text-xs font-mono font-bold uppercase tracking-wider text-[#4B5563] mb-2">Key Players</h4>
-              <div id="pulse-players-list" class="flex flex-wrap gap-2"></div>
-            </div>
-            <div>
-              <h4 class="text-xs font-mono font-bold uppercase tracking-wider text-[#4B5563] mb-2">Methodology &amp; Assumptions</h4>
-              <ul id="pulse-methodology-list" class="space-y-1.5 text-xs text-slate-700 list-disc pl-4"></ul>
-            </div>
-          </div>
-
-          <div id="pulse-dd-json" class="pulse-dd-panel hidden p-5 space-y-3 bg-[#F4F7FB]">
-            <div class="rounded-xl border border-slate-300 bg-white overflow-hidden">
-              <div class="px-3.5 py-2 border-b border-slate-200 flex items-center justify-between text-xs font-mono text-[#4B5563]">
-                <span>Agent 01 &rarr; Agent 02 (Trend Scout)</span>
-                <button type="button" data-pulse-copy="pulse-1" class="pulse-copy-json font-bold text-[#2546F0] hover:underline">Copy JSON</button>
-              </div>
-              <pre id="pulse-json-1" class="p-3.5 max-h-48 overflow-auto font-mono text-[11px] text-[#111827]">// Pending</pre>
-            </div>
-            <div class="rounded-xl border border-slate-300 bg-white overflow-hidden">
-              <div class="px-3.5 py-2 border-b border-slate-200 flex items-center justify-between text-xs font-mono text-[#4B5563]">
-                <span>Agent 02 &rarr; Agent 03 (Vibe Strategist)</span>
-                <button type="button" data-pulse-copy="pulse-2" class="pulse-copy-json font-bold text-[#2546F0] hover:underline">Copy JSON</button>
-              </div>
-              <pre id="pulse-json-2" class="p-3.5 max-h-48 overflow-auto font-mono text-[11px] text-[#111827]">// Pending</pre>
-            </div>
-            <div class="rounded-xl border border-slate-300 bg-white overflow-hidden">
-              <div class="px-3.5 py-2 border-b border-slate-200 flex items-center justify-between text-xs font-mono text-[#4B5563]">
-                <span>Agent 03 &rarr; Visual Storyteller</span>
-                <button type="button" data-pulse-copy="pulse-3" class="pulse-copy-json font-bold text-[#2546F0] hover:underline">Copy JSON</button>
-              </div>
-              <pre id="pulse-json-3" class="p-3.5 max-h-48 overflow-auto font-mono text-[11px] text-[#111827]">// Pending</pre>
-            </div>
+          </button>
+          <div id="pulse-sources-body" class="hidden sources-accordion-body">
+            <p id="pulse-sources-note" class="sources-accordion-note px-4 sm:px-5 pt-3 pb-2 text-xs">
+              Rincian patokan industri dan estimasi struktur pasar yang dipakai agen untuk menyusun angka di atas (tanpa tautan rekayasa).
+            </p>
+            <div id="pulse-sources-list" class="divide-y sources-divider"></div>
           </div>
         </div>
       </section>
@@ -750,7 +927,7 @@
 
         <div class="pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
           <span class="text-xs text-zinc-400">
-            3 agen: Arsitek Data &rarr; Strategis Kuantitatif &rarr; Visualisator
+            3 agen: Data Auditor &rarr; Pattern Analyst &rarr; Brief Architect
           </span>
 
           <div class="flex flex-wrap items-center gap-2 shrink-0">
@@ -823,7 +1000,7 @@
               </p>
             </div>
             <p class="text-xs text-zinc-400 leading-relaxed">
-              Rating bintang, keluhan kemasan, durasi kirim &amp; tingkat repeat order per wilayah.
+              Rating bintang, keluhan kemasan, durasi kirim &amp; tingkat beli ulang per wilayah.
             </p>
           </button>
 
@@ -835,7 +1012,7 @@
             <div class="space-y-2">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-[10px] font-mono font-semibold text-amber-300 bg-amber-500/12 border border-amber-400/25 px-2 py-0.5 rounded">
-                  Marketing &amp; ROAS
+                  Marketing &amp; Efisiensi
                 </span>
                 <span class="text-[11px] font-mono text-zinc-400 tabular-nums">18 baris</span>
               </div>
@@ -844,7 +1021,7 @@
               </p>
             </div>
             <p class="text-xs text-zinc-400 leading-relaxed">
-              Budget iklan, klik, konversi &amp; efisiensi ROAS di TikTok Ads, Meta, Search &amp; KOL.
+              Budget iklan, klik, konversi &amp; hasil omzet per Rp1 iklan di TikTok Ads, Meta, Search &amp; KOL.
             </p>
           </button>
         </div>
@@ -852,7 +1029,7 @@
     </section>
 
     <!-- Lab State 2: Active / Progressive Results Workspace -->
-    <main id="view-results" class="hidden max-w-6xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <main id="view-results" class="results-workspace-pad hidden max-w-6xl mx-auto px-4 sm:px-6 pt-5 sm:pt-6 space-y-5">
       <div
         id="active-context-bar"
         data-scroll-reveal
@@ -882,28 +1059,22 @@
           <button
             type="button"
             id="btn-rerun-pipeline"
-            class="tactile-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-zinc-200 cursor-pointer"
+            title="Mulai analisis baru dengan kotak data &amp; pertanyaan bersih"
+            class="tactile-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.1] text-xs font-medium text-zinc-200 cursor-pointer"
           >
             <i data-lucide="rotate-cw" class="w-3.5 h-3.5 text-zinc-400"></i>
             <span>Ulangi</span>
           </button>
-          <button
-            type="button"
-            id="btn-new-analysis"
-            class="btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
-          >
-            <span>+ Analisis Baru</span>
-          </button>
         </div>
       </div>
 
-      <!-- Calm Live 3-Agent Stepper Bar -->
+      <!-- Auto-Collapsing 3-Agent Pipeline Bar + Tucked-Away Log Agen / SQL / Raw JSON Drawer -->
       <section
         id="agent-stepper-section"
         data-scroll-reveal
         class="scroll-reveal surface-card rounded-xl overflow-hidden"
       >
-        <div class="px-4 py-3 border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-2.5 min-w-0">
+        <div class="px-4 py-2.5 border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-2.5 min-w-0">
           <div class="flex flex-wrap items-center gap-2 min-w-0">
             <span class="text-xs font-medium text-zinc-300">Status Pipeline Lab</span>
             <span
@@ -926,7 +1097,24 @@
           </button>
         </div>
 
-        <div class="p-4 flex flex-col md:flex-row items-stretch gap-1 md:gap-0">
+        <!-- 1-Line Auto-Collapsed Summary Bar (Shown Automatically When SELESAI) -->
+        <button
+          type="button"
+          id="studio-stepper-collapsed"
+          class="hidden w-full px-4 py-2 bg-white/[0.02] hover:bg-white/[0.05] flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+        >
+          <span class="inline-flex items-center gap-2 text-xs font-medium text-zinc-200">
+            <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#D9F99D]/20 border border-[#D9F99D]/50 text-[10px] font-bold text-[#D9F99D]">&check;</span>
+            <span>3 Agen Selesai</span>
+            <span class="hidden sm:inline text-zinc-400 font-normal">&middot; Data Auditor, Pattern Analyst &amp; Brief Architect</span>
+          </span>
+          <span id="studio-stepper-toggle-text" class="text-[11px] font-mono font-medium text-[#D9F99D] shrink-0">
+            Lihat Detail &#9662;
+          </span>
+        </button>
+
+        <!-- Full 3-Agent Progress Strip -->
+        <div id="studio-stepper-rows" class="p-4 flex flex-col md:flex-row items-stretch gap-1 md:gap-0">
           <div
             id="agent-step-1"
             data-agent="agent-1"
@@ -934,8 +1122,8 @@
             class="stepper-step rounded-lg px-3.5 py-2.5 flex-1 flex items-center justify-between gap-2"
           >
             <div class="min-w-0">
-              <span class="text-[10px] font-mono text-zinc-500 uppercase">01 &middot; ARSITEK DATA</span>
-              <p class="text-xs font-medium text-zinc-100 truncate">Audit Skema &amp; SQL</p>
+              <span class="text-[10px] font-mono text-zinc-500 uppercase">01 &middot; DATA AUDITOR</span>
+              <p class="text-xs font-medium text-zinc-100 truncate">Memindai Baris &amp; Anomali</p>
             </div>
             <span class="agent-status-badge inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-white/[0.04] text-zinc-400 shrink-0">
               SIAP
@@ -954,8 +1142,8 @@
             class="stepper-step rounded-lg px-3.5 py-2.5 flex-1 flex items-center justify-between gap-2"
           >
             <div class="min-w-0">
-              <span class="text-[10px] font-mono text-zinc-500 uppercase">02 &middot; STRATEGIS KUANTITATIF</span>
-              <p class="text-xs font-medium text-zinc-100 truncate">Ringkasan &amp; Temuan Kunci</p>
+              <span class="text-[10px] font-mono text-zinc-500 uppercase">02 &middot; PATTERN ANALYST</span>
+              <p class="text-xs font-medium text-zinc-100 truncate">Juara vs Waspada &amp; Temuan</p>
             </div>
             <span class="agent-status-badge inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-white/[0.04] text-zinc-400 shrink-0">
               SIAP
@@ -974,8 +1162,8 @@
             class="stepper-step rounded-lg px-3.5 py-2.5 flex-1 flex items-center justify-between gap-2"
           >
             <div class="min-w-0">
-              <span class="text-[10px] font-mono text-zinc-500 uppercase">03 &middot; VISUALISATOR</span>
-              <p class="text-xs font-medium text-zinc-100 truncate">Grafik &amp; Perbandingan</p>
+              <span class="text-[10px] font-mono text-zinc-500 uppercase">03 &middot; BRIEF ARCHITECT</span>
+              <p class="text-xs font-medium text-zinc-100 truncate">Grafik &amp; Jejak Data</p>
             </div>
             <span class="agent-status-badge inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono font-medium bg-white/[0.04] text-zinc-400 shrink-0">
               SIAP
@@ -984,11 +1172,96 @@
           </div>
         </div>
 
-        <div id="agent-logs-drawer" class="hidden border-t border-white/[0.07] bg-[#0e0f13] p-4">
-          <div
-            id="unified-log-stream"
-            class="h-36 overflow-y-auto font-mono text-[11px] leading-relaxed text-zinc-400 space-y-1 tabular-nums"
-          ></div>
+        <!-- Tucked-Away Log Agen + SQL + Raw JSON Drawer -->
+        <div id="agent-logs-drawer" class="hidden border-t border-white/[0.07] bg-[#0e0f13]">
+          <div class="px-4 py-2 border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5" role="tablist">
+              <button
+                type="button"
+                data-studio-drawer-tab="logs"
+                class="studio-drawer-tab px-2.5 py-1 rounded-md text-[11px] font-mono font-medium bg-indigo-500 text-white cursor-pointer"
+              >
+                Log Eksekusi
+              </button>
+              <button
+                type="button"
+                data-studio-drawer-tab="sql"
+                class="studio-drawer-tab px-2.5 py-1 rounded-md text-[11px] font-mono font-medium text-zinc-400 hover:text-zinc-200 cursor-pointer"
+              >
+                SQL &amp; Audit
+              </button>
+              <button
+                type="button"
+                data-studio-drawer-tab="json"
+                class="studio-drawer-tab px-2.5 py-1 rounded-md text-[11px] font-mono font-medium text-zinc-400 hover:text-zinc-200 cursor-pointer"
+              >
+                Raw JSON
+              </button>
+            </div>
+            <span id="workbench-meta-pill" class="text-[11px] font-mono text-zinc-400 tabular-nums"></span>
+          </div>
+
+          <div id="studio-drawer-panel-logs" class="p-4">
+            <div
+              id="unified-log-stream"
+              class="h-36 overflow-y-auto font-mono text-[11px] leading-relaxed text-zinc-400 space-y-1 tabular-nums"
+            ></div>
+          </div>
+
+          <div id="studio-drawer-panel-sql" class="hidden p-4 space-y-4 max-h-80 overflow-y-auto">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-baseline gap-2">
+                <span class="text-xs text-zinc-400">Skor Kesehatan Data:</span>
+                <span id="health-score-value" class="text-base font-semibold text-zinc-100 tabular-nums">&mdash;</span>
+                <span class="text-xs font-mono text-zinc-500">/ 100</span>
+              </div>
+              <span id="audit-summary-pill" class="text-xs font-mono text-zinc-400 tabular-nums">Menunggu audit</span>
+            </div>
+            <div class="w-full h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
+              <div id="health-score-bar" class="h-full bg-indigo-500 rounded-full" style="width: 0%"></div>
+            </div>
+            <ul id="audit-notes-container" class="hidden space-y-1 text-xs text-zinc-300"></ul>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <div class="rounded-lg border border-white/[0.08] overflow-hidden">
+                <div class="px-3 py-1.5 bg-white/[0.03] border-b border-white/[0.07] flex items-center justify-between text-[11px] font-mono text-zinc-300">
+                  <span>01 / SQL Pembersihan</span>
+                  <button type="button" id="btn-copy-cleaning-sql" class="text-indigo-300 hover:text-white cursor-pointer">Salin SQL</button>
+                </div>
+                <pre id="cleaning-sql-output" class="p-3 max-h-36 overflow-auto font-mono text-[11px] text-zinc-300">-- Menunggu Agen 01</pre>
+              </div>
+              <div class="rounded-lg border border-white/[0.08] overflow-hidden">
+                <div class="px-3 py-1.5 bg-white/[0.03] border-b border-white/[0.07] flex items-center justify-between text-[11px] font-mono text-zinc-300">
+                  <span>02 / SQL Agregasi</span>
+                  <button type="button" id="btn-copy-analysis-sql" class="text-indigo-300 hover:text-white cursor-pointer">Salin SQL</button>
+                </div>
+                <pre id="analysis-sql-output" class="p-3 max-h-36 overflow-auto font-mono text-[11px] text-zinc-300">-- Menunggu Agen 01</pre>
+              </div>
+            </div>
+          </div>
+
+          <div id="studio-drawer-panel-json" class="hidden p-4 space-y-3 max-h-80 overflow-y-auto">
+            <div class="rounded-lg border border-white/[0.08] bg-[#14161c] overflow-hidden">
+              <div class="px-3 py-1.5 border-b border-white/[0.07] flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                <span>Agen 01 &middot; Arsitek Data</span>
+                <button type="button" data-agent="agent-1" class="copy-json-btn text-indigo-300 hover:text-white cursor-pointer">Salin JSON</button>
+              </div>
+              <pre id="json-view-agent-1" class="p-3 max-h-40 overflow-auto font-mono text-[11px] text-zinc-300 tabular-nums">// Menunggu eksekusi</pre>
+            </div>
+            <div class="rounded-lg border border-white/[0.08] bg-[#14161c] overflow-hidden">
+              <div class="px-3 py-1.5 border-b border-white/[0.07] flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                <span>Agen 02 &middot; Strategis Kuantitatif</span>
+                <button type="button" data-agent="agent-2" class="copy-json-btn text-indigo-300 hover:text-white cursor-pointer">Salin JSON</button>
+              </div>
+              <pre id="json-view-agent-2" class="p-3 max-h-40 overflow-auto font-mono text-[11px] text-zinc-300 tabular-nums">// Menunggu eksekusi</pre>
+            </div>
+            <div class="rounded-lg border border-white/[0.08] bg-[#14161c] overflow-hidden">
+              <div class="px-3 py-1.5 border-b border-white/[0.07] flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                <span>Agen 03 &middot; Visualisator</span>
+                <button type="button" data-agent="agent-3" class="copy-json-btn text-indigo-300 hover:text-white cursor-pointer">Salin JSON</button>
+              </div>
+              <pre id="json-view-agent-3" class="p-3 max-h-40 overflow-auto font-mono text-[11px] text-zinc-300 tabular-nums">// Menunggu eksekusi</pre>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -1017,40 +1290,59 @@
       >
         <p class="text-sm font-medium text-zinc-200">Sedang membedah datamu...</p>
         <p id="loading-stage-hint" class="text-xs text-zinc-400">
-          Agen 01 sedang mengaudit kesehatan data dan menyusun kueri SQL.
+          Data Auditor sedang memindai baris, kolom, dan mendeteksi anomali.
         </p>
       </div>
 
-      <section id="section-verdict" class="hidden space-y-4">
-        <div data-scroll-reveal class="scroll-reveal surface-card rounded-xl p-5 sm:p-6 space-y-3">
+      <!-- BLOCK A: Deterministic Data Health Strip (Computed Directly from User Input) -->
+      <div
+        id="lab-data-health-strip"
+        class="hidden lab-health-strip rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 tabular-nums"
+      >
+        <span id="lab-data-health-text" class="text-xs font-mono font-semibold text-zinc-100"></span>
+        <span id="lab-data-health-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-[#2546F0]/25 border border-[#2546F0]/50 text-indigo-200">
+          Audit Deterministik
+        </span>
+      </div>
+
+      <!-- BLOCK B: Ringkasan Eksekutif + 4 KPI Langsung dari Data -->
+      <section id="section-verdict" class="jump-anchor hidden space-y-4">
+        <div data-scroll-reveal class="scroll-reveal surface-card lab-verdict-card rounded-xl p-5 sm:p-6 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+            <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-[#D9F99D]">
               Ringkasan Eksekutif
             </h2>
             <span
               id="verdict-mode-badge"
-              class="text-[11px] font-mono text-zinc-400 bg-white/[0.04] px-2 py-0.5 rounded-md"
+              class="text-[11px] font-mono text-zinc-300 bg-white/[0.05] border border-white/[0.08] px-2.5 py-0.5 rounded-md tabular-nums"
             ></span>
           </div>
-          <p id="executive-summary-text" class="text-sm sm:text-[15px] text-zinc-200 leading-relaxed"></p>
+          <p id="executive-summary-text" class="text-sm sm:text-lg font-semibold text-zinc-50 leading-relaxed"></p>
         </div>
 
         <div id="kpi-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
       </section>
 
-      <section id="section-charts" class="hidden space-y-3">
+      <!-- BLOCK C: Grafik Adaptif + Mini-Table Breakdown "Juara vs Waspada" -->
+      <section id="section-charts" class="jump-anchor hidden space-y-4">
         <div class="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-            Visualisasi Data
+          <h2 class="text-xs font-mono font-semibold uppercase tracking-wider text-zinc-300">
+            Grafik &amp; Tabel Rincian
           </h2>
-          <p id="chart-recommendation-note" class="text-xs text-zinc-500"></p>
+          <p id="chart-recommendation-note" class="text-xs text-zinc-400"></p>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div data-scroll-reveal class="scroll-reveal surface-card rounded-xl p-5 flex flex-col">
-            <div class="mb-4">
-              <h3 id="chart-primary-title" class="text-sm font-semibold text-zinc-100"></h3>
-              <p id="chart-primary-subtitle" class="text-[11px] font-mono text-zinc-500 mt-0.5"></p>
+            <div class="mb-4 space-y-1.5">
+              <div>
+                <span
+                  id="chart-primary-pill"
+                  class="inline-block px-2 py-0.5 rounded bg-[#2546F0]/25 border border-[#2546F0]/55 font-mono text-[10px] font-semibold text-indigo-100"
+                ></span>
+              </div>
+              <h3 id="chart-primary-title" class="text-sm sm:text-base font-semibold text-zinc-100 leading-snug"></h3>
+              <p id="chart-primary-subtitle" class="text-xs text-zinc-400 leading-relaxed"></p>
             </div>
             <div class="relative h-72 sm:h-80 w-full">
               <canvas id="chart-primary"></canvas>
@@ -1058,202 +1350,159 @@
           </div>
 
           <div data-scroll-reveal style="--reveal-delay: 80ms" class="scroll-reveal surface-card rounded-xl p-5 flex flex-col">
-            <div class="mb-4">
-              <h3 id="chart-secondary-title" class="text-sm font-semibold text-zinc-100"></h3>
-              <p id="chart-secondary-subtitle" class="text-[11px] font-mono text-zinc-500 mt-0.5"></p>
+            <div class="mb-4 space-y-1.5">
+              <div>
+                <span
+                  id="chart-secondary-pill"
+                  class="inline-block px-2 py-0.5 rounded bg-[#D9F99D]/15 border border-[#D9F99D]/40 font-mono text-[10px] font-semibold text-[#D9F99D]"
+                ></span>
+              </div>
+              <h3 id="chart-secondary-title" class="text-sm sm:text-base font-semibold text-zinc-100 leading-snug"></h3>
+              <p id="chart-secondary-subtitle" class="text-xs text-zinc-400 leading-relaxed"></p>
             </div>
             <div class="relative h-72 sm:h-80 w-full">
               <canvas id="chart-secondary"></canvas>
             </div>
           </div>
         </div>
+
+        <!-- Mini-Table Breakdown: Juara vs Waspada -->
+        <div
+          id="lab-breakdown-card"
+          data-scroll-reveal
+          class="hidden scroll-reveal surface-card lab-focus-card rounded-xl overflow-hidden"
+        >
+          <div class="px-4 sm:px-5 py-3 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-[#D9F99D]/15 border border-[#D9F99D]/40 text-[#D9F99D]">
+                Juara vs Waspada
+              </span>
+              <h3 class="text-xs sm:text-sm font-semibold text-zinc-100">
+                Rincian Performa Item &amp; Segmen
+              </h3>
+            </div>
+            <span class="text-[11px] text-zinc-400">Diurutkan langsung dari data sumber</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse lab-breakdown-table tabular-nums">
+              <thead>
+                <tr>
+                  <th class="px-4 sm:px-5 py-2.5 text-[11px] font-mono uppercase tracking-wider text-zinc-400">Item / Segmen</th>
+                  <th class="px-4 py-2.5 text-[11px] font-mono uppercase tracking-wider text-zinc-400">Angka Utama</th>
+                  <th class="px-4 py-2.5 text-[11px] font-mono uppercase tracking-wider text-zinc-400">Status</th>
+                  <th class="px-4 sm:px-5 py-2.5 text-[11px] font-mono uppercase tracking-wider text-zinc-400">Catatan</th>
+                </tr>
+              </thead>
+              <tbody id="lab-breakdown-tbody" class="divide-y divide-white/[0.06] text-xs sm:text-[13px]"></tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
-      <section id="section-insights" class="hidden space-y-3">
-        <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400 px-0.5">
-          Temuan Kunci &amp; Rekomendasi
-        </h2>
+      <!-- BLOCK D1: Temuan Kunci & Anomali -->
+      <section id="section-insights" class="jump-anchor hidden space-y-3">
+        <div class="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
+          <h2 class="text-xs font-mono font-semibold uppercase tracking-wider text-zinc-300">
+            Temuan Kunci &amp; Anomali
+          </h2>
+          <span class="text-xs text-zinc-400">Pola terpenting yang ditemukan pada datamu</span>
+        </div>
         <div id="insights-list" class="grid grid-cols-1 md:grid-cols-3 gap-3.5"></div>
       </section>
 
-      <section id="section-workbench" data-scroll-reveal class="scroll-reveal surface-card rounded-xl overflow-hidden">
-        <button
-          type="button"
-          id="btn-toggle-workbench"
-          aria-expanded="false"
-          class="w-full px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition-colors cursor-pointer"
-        >
-          <div class="flex flex-wrap items-center gap-2.5 min-w-0">
-            <span class="text-xs sm:text-sm font-semibold text-zinc-200">
-              Detail Teknis &amp; Workbench Data
+      <!-- BLOCK D2: Aksi Prioritas -->
+      <section id="section-recommendations" class="jump-anchor hidden space-y-3">
+        <div class="flex flex-wrap items-baseline justify-between gap-2 px-0.5">
+          <h2 class="text-xs font-mono font-semibold uppercase tracking-wider text-zinc-300">
+            Aksi Prioritas
+          </h2>
+          <span class="text-xs text-zinc-400">Urutan eksekusi konkret berbasis temuan data</span>
+        </div>
+        <div id="recommendations-list" class="grid grid-cols-1 md:grid-cols-3 gap-3.5"></div>
+      </section>
+
+      <!-- Share Showcase Bento Card (Lab — Visible ONLY When SELESAI) -->
+      <section id="lab-share-showcase" class="share-showcase-card hidden rounded-xl p-5 sm:p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div class="flex items-start sm:items-center gap-4 min-w-0">
+            <!-- Decorative 4:5 Mini Card Visual Preview -->
+            <div class="mini-card-preview shrink-0" aria-hidden="true">
+              <div class="mini-card-top">
+                <span class="mini-card-brand">HNFZ</span>
+                <span class="mini-card-ratio">4:5</span>
+              </div>
+              <div class="mini-card-title-line"></div>
+              <div class="mini-card-bars">
+                <span class="mini-bar mini-bar-1"></span>
+                <span class="mini-bar mini-bar-2"></span>
+                <span class="mini-bar mini-bar-3"></span>
+              </div>
+              <div class="mini-card-kpis">
+                <span></span>
+                <span></span>
+              </div>
+            </div>
+
+            <div class="space-y-1.5 min-w-0">
+              <span class="share-showcase-eyebrow inline-block font-mono text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded">
+                Kartu Ringkasan 1080&times;1350
+              </span>
+              <h3 class="text-base sm:text-lg font-semibold text-zinc-50 leading-snug">
+                Share Hasil Analisis Kamu Hari Ini Yuk!
+              </h3>
+              <p class="text-xs sm:text-sm text-zinc-300 leading-relaxed max-w-xl">
+                Otomatis jadi kartu ringkasan estetik 4:5 siap kirim ke WhatsApp, Story, atau presentasi.
+              </p>
+            </div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0 w-full sm:w-auto">
+            <button
+              type="button"
+              id="btn-lab-showcase-png"
+              class="btn-showcase-primary inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap cursor-pointer"
+            >
+              <i data-lucide="image-down" class="w-4 h-4 shrink-0"></i>
+              <span id="lab-showcase-png-label">Simpan Kartu (PNG) &#10024;</span>
+            </button>
+            <button
+              type="button"
+              id="btn-lab-showcase-next"
+              class="btn-showcase-secondary inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap cursor-pointer"
+            >
+              <span>+ Bedah Data Baru &rarr;</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- BLOCK E: Collapsible Mapped "Sumber & Jejak Data" Accordion (Collapsed by Default) -->
+      <section id="section-sources" class="jump-anchor hidden pb-4">
+        <div class="sources-accordion-card rounded-xl overflow-hidden">
+          <button
+            type="button"
+            id="btn-studio-sources-toggle"
+            aria-expanded="false"
+            aria-controls="studio-sources-body"
+            class="sources-accordion-toggle w-full px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 text-left cursor-pointer"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="sources-accordion-badge font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded">
+                Jejak Audit
+              </span>
+              <span id="studio-sources-title" class="text-xs sm:text-sm font-semibold">
+                Sumber &amp; Jejak Data (0 rujukan)
+              </span>
+            </div>
+            <span id="studio-sources-chevron" class="sources-accordion-cta text-xs font-mono font-semibold shrink-0">
+              Lihat detail &#9662;
             </span>
-            <span
-              id="workbench-meta-pill"
-              class="text-[11px] font-mono text-zinc-400 bg-white/[0.04] border border-white/[0.06] px-2 py-0.5 rounded-md tabular-nums"
-            >
-              SQL &middot; Audit Skema &middot; JSON Agen &middot; Pratinjau Data
-            </span>
-          </div>
-
-          <span class="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 shrink-0">
-            <span id="workbench-toggle-label">Buka Detail</span>
-            <i data-lucide="chevron-down" id="workbench-chevron" class="w-4 h-4 transition-transform"></i>
-          </span>
-        </button>
-
-        <div id="workbench-body" class="hidden border-t border-white/[0.08]">
-          <div class="px-4 sm:px-5 border-b border-white/[0.08] flex items-center gap-6 overflow-x-auto" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected="true"
-              data-wb-tab="sql"
-              class="workbench-tab py-3 text-xs font-medium whitespace-nowrap border-b-2 border-indigo-500 text-zinc-100 transition-colors"
-            >
-              SQL &amp; Audit Data
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected="false"
-              data-wb-tab="json"
-              class="workbench-tab py-3 text-xs font-medium whitespace-nowrap border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 transition-colors"
-            >
-              JSON Agen
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected="false"
-              data-wb-tab="data"
-              class="workbench-tab py-3 text-xs font-medium whitespace-nowrap border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 transition-colors"
-            >
-              Pratinjau Data
-            </button>
-          </div>
-
-          <div id="wb-panel-sql" class="wb-panel divide-y divide-white/[0.07]">
-            <div class="p-5 space-y-4">
-              <div class="flex flex-wrap items-end justify-between gap-4">
-                <div>
-                  <p class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                    Skor Kesehatan Data
-                  </p>
-                  <div class="flex items-baseline gap-1.5 mt-1">
-                    <span id="health-score-value" class="text-2xl font-semibold text-zinc-100 tabular-nums">&mdash;</span>
-                    <span class="text-xs font-mono text-zinc-500">/ 100</span>
-                  </div>
-                </div>
-                <span id="audit-summary-pill" class="text-xs font-mono text-zinc-400 tabular-nums">
-                  Menunggu audit
-                </span>
-              </div>
-
-              <div class="w-full h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
-                <div
-                  id="health-score-bar"
-                  class="h-full bg-indigo-500 transition-all duration-300 rounded-full"
-                  style="width: 0%"
-                ></div>
-              </div>
-
-              <ul id="audit-notes-container" class="hidden space-y-1.5 pt-1 text-xs text-zinc-300"></ul>
-            </div>
-
-            <div class="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-white/[0.07]">
-              <div class="flex flex-col">
-                <div class="px-4 py-2.5 bg-white/[0.02] border-b border-white/[0.07] flex items-center justify-between gap-2">
-                  <span class="text-xs font-mono text-zinc-300">01 / SQL Pembersihan Data</span>
-                  <button
-                    type="button"
-                    id="btn-copy-cleaning-sql"
-                    class="tactile-btn px-2.5 py-1 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] font-medium text-zinc-200 cursor-pointer"
-                  >
-                    Salin SQL
-                  </button>
-                </div>
-                <pre
-                  id="cleaning-sql-output"
-                  class="p-4 flex-1 overflow-x-auto bg-[#0e0f13] font-mono text-xs leading-relaxed text-zinc-300"
-                >-- Menunggu Agen 01</pre>
-              </div>
-
-              <div class="flex flex-col">
-                <div class="px-4 py-2.5 bg-white/[0.02] border-b border-white/[0.07] flex items-center justify-between gap-2">
-                  <span class="text-xs font-mono text-zinc-300">02 / SQL Agregasi Analitik</span>
-                  <button
-                    type="button"
-                    id="btn-copy-analysis-sql"
-                    class="tactile-btn px-2.5 py-1 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-[11px] font-medium text-zinc-200 cursor-pointer"
-                  >
-                    Salin SQL
-                  </button>
-                </div>
-                <pre
-                  id="analysis-sql-output"
-                  class="p-4 flex-1 overflow-x-auto bg-[#0e0f13] font-mono text-xs leading-relaxed text-zinc-300"
-                >-- Menunggu Agen 01</pre>
-              </div>
-            </div>
-
-            <div class="overflow-x-auto">
-              <table class="w-full text-left border-collapse text-xs">
-                <thead class="bg-white/[0.02] border-b border-white/[0.07] text-[11px] font-mono text-zinc-400">
-                  <tr>
-                    <th class="px-4 py-2.5">Kolom</th>
-                    <th class="px-4 py-2.5">Tipe</th>
-                    <th class="px-4 py-2.5">Kelengkapan</th>
-                    <th class="px-4 py-2.5">Nilai Unik</th>
-                    <th class="px-4 py-2.5">Rentang / Contoh</th>
-                  </tr>
-                </thead>
-                <tbody id="data-audit-body" class="divide-y divide-white/[0.06] text-zinc-300"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div id="wb-panel-json" class="wb-panel hidden divide-y divide-white/[0.07]">
-            <div class="p-4 sm:p-5 space-y-4">
-              <div class="rounded-lg border border-white/[0.08] bg-[#0e0f13] overflow-hidden">
-                <div class="px-3.5 py-2 border-b border-white/[0.07] flex items-center justify-between text-xs font-mono text-zinc-400">
-                  <span>Agen 01 &rarr; Agen 02 (Arsitek Data)</span>
-                  <button type="button" data-agent="agent-1" class="copy-json-btn text-zinc-300 hover:text-white cursor-pointer">Salin JSON</button>
-                </div>
-                <pre id="json-view-agent-1" class="p-3.5 max-h-52 overflow-auto font-mono text-[11px] leading-relaxed text-zinc-300 tabular-nums">// Menunggu eksekusi</pre>
-              </div>
-
-              <div class="rounded-lg border border-white/[0.08] bg-[#0e0f13] overflow-hidden">
-                <div class="px-3.5 py-2 border-b border-white/[0.07] flex items-center justify-between text-xs font-mono text-zinc-400">
-                  <span>Agen 02 &rarr; Agen 03 (Strategis Kuantitatif)</span>
-                  <button type="button" data-agent="agent-2" class="copy-json-btn text-zinc-300 hover:text-white cursor-pointer">Salin JSON</button>
-                </div>
-                <pre id="json-view-agent-2" class="p-3.5 max-h-52 overflow-auto font-mono text-[11px] leading-relaxed text-zinc-300 tabular-nums">// Menunggu eksekusi</pre>
-              </div>
-
-              <div class="rounded-lg border border-white/[0.08] bg-[#0e0f13] overflow-hidden">
-                <div class="px-3.5 py-2 border-b border-white/[0.07] flex items-center justify-between text-xs font-mono text-zinc-400">
-                  <span>Agen 03 &rarr; Payload Chart.js</span>
-                  <button type="button" data-agent="agent-3" class="copy-json-btn text-zinc-300 hover:text-white cursor-pointer">Salin JSON</button>
-                </div>
-                <pre id="json-view-agent-3" class="p-3.5 max-h-52 overflow-auto font-mono text-[11px] leading-relaxed text-zinc-300 tabular-nums">// Menunggu eksekusi</pre>
-              </div>
-            </div>
-          </div>
-
-          <div id="wb-panel-data" class="wb-panel hidden">
-            <div class="px-4 py-2.5 bg-white/[0.02] border-b border-white/[0.07] flex items-center justify-between">
-              <span class="text-xs font-medium text-zinc-300">Contoh Baris Data (10 Pertama)</span>
-              <span id="preview-meta-badge" class="text-xs font-mono text-zinc-400 tabular-nums"></span>
-            </div>
-            <div class="overflow-x-auto max-h-80">
-              <table class="w-full text-left border-collapse text-xs">
-                <thead
-                  id="preview-table-head"
-                  class="sticky top-0 z-10 bg-[#181a20] border-b border-white/[0.08] text-[11px] font-mono text-zinc-400"
-                ></thead>
-                <tbody id="preview-table-body" class="divide-y divide-white/[0.06] text-zinc-300"></tbody>
-              </table>
-            </div>
+          </button>
+          <div id="studio-sources-body" class="hidden sources-accordion-body">
+            <p class="sources-accordion-note px-4 sm:px-5 pt-3 pb-2 text-xs">
+              Setiap angka ditelusuri langsung ke nama kolom dan jumlah baris pada data yang kamu masukkan.
+            </p>
+            <div id="studio-sources-list" class="divide-y sources-divider"></div>
           </div>
         </div>
       </section>
@@ -1331,9 +1580,14 @@
         </div>
 
         <div>
-          <label for="input-model-name" class="block settings-label text-xs font-semibold mb-1.5">
-            Model Name
-          </label>
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <label for="input-model-name" class="settings-label text-xs font-semibold">
+              Model Name
+            </label>
+            <span class="settings-muted text-[11px] font-mono">
+              Active: <strong id="settings-active-model-label" class="font-bold">gemini-3-flash-preview</strong>
+            </span>
+          </div>
           <input
             type="text"
             id="input-model-name"
@@ -1384,6 +1638,100 @@
           </div>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Live Telemetry Status Popover (z-index: 70, Outside #app-navbar to Prevent Clipping) -->
+  <div
+    id="live-status-popover"
+    role="dialog"
+    aria-label="Detail status koneksi live"
+    class="live-status-popover hidden"
+  >
+    <div class="px-3.5 py-2.5 border-b telemetry-popover-divider flex items-center justify-between gap-2">
+      <span class="font-mono text-[10px] font-bold uppercase tracking-wider telemetry-popover-muted">
+        Status Telemetri AI
+      </span>
+      <span id="popover-latency-badge" class="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded telemetry-latency-chip tabular-nums">
+        Mengecek...
+      </span>
+    </div>
+
+    <div class="p-3.5 space-y-2.5 text-xs">
+      <div class="flex items-center justify-between gap-3">
+        <span class="telemetry-popover-muted">Koneksi</span>
+        <span id="popover-server-status" class="font-mono font-bold inline-flex items-center gap-1.5 tabular-nums">
+          <span id="popover-server-dot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          <span id="popover-server-text">Proxy Siap</span>
+        </span>
+      </div>
+
+      <div class="flex items-center justify-between gap-3">
+        <span class="telemetry-popover-muted">Jalur Aktif</span>
+        <span id="popover-route-text" class="font-semibold text-right">
+          Free Proxy &middot; Tanpa API Key
+        </span>
+      </div>
+
+      <div class="flex items-center justify-between gap-3">
+        <span class="telemetry-popover-muted">Pencarian Web</span>
+        <span id="popover-search-status" class="font-mono text-[11px] font-semibold telemetry-search-chip px-2 py-0.5 rounded">
+          Live Web Search: Aktif
+        </span>
+      </div>
+
+      <div class="pt-2 border-t telemetry-popover-divider flex items-center justify-between gap-2">
+        <span id="popover-model-hint" class="font-mono text-[10px] telemetry-popover-muted truncate">
+          gemini-3-flash-preview
+        </span>
+        <button
+          type="button"
+          id="btn-popover-open-settings"
+          class="telemetry-settings-link font-semibold text-xs whitespace-nowrap cursor-pointer"
+        >
+          Ubah di Settings &rarr;
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Contextual Floating Next-Question CTA Pill (Shown on Results Scroll When COMPLETE) -->
+  <button
+    type="button"
+    id="floating-next-btn"
+    class="floating-next-pill"
+    aria-label="Mulai pertanyaan atau analisis baru"
+  >
+    <span class="floating-next-plus" aria-hidden="true">+</span>
+    <span id="floating-next-label">Tanya Lagi</span>
+  </button>
+
+  <!-- Figma-Style Real-Time AI Agent Cursor (Fixed Viewport Overlay during RUNNING) -->
+  <div id="agent-live-cursor" class="agent-live-cursor" data-theme="cobalt" aria-hidden="true">
+    <div id="agent-cursor-body" class="agent-cursor-body">
+      <div id="agent-cursor-arrow-wrap" class="agent-cursor-arrow-wrap">
+        <svg
+          class="agent-cursor-arrow"
+          width="18"
+          height="20"
+          viewBox="0 0 18 20"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            class="agent-cursor-arrow-fill"
+            d="M1.8 1.6L16.2 8.4L9.5 10.7L6.7 17.6L1.8 1.6Z"
+            stroke-width="1.5"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </div>
+      <div id="agent-cursor-pill" class="agent-cursor-pill">
+        <span class="agent-cursor-dot"></span>
+        <span id="agent-cursor-name" class="agent-cursor-name">Trend Scout</span>
+        <span class="agent-cursor-sep">&middot;</span>
+        <span id="agent-cursor-action" class="agent-cursor-action">Mencari data web terbaru...</span>
+      </div>
     </div>
   </div>
 

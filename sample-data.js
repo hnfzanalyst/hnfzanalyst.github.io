@@ -1,19 +1,271 @@
 /**
- * 3 skenario data contoh realistis berbahasa Indonesia untuk mode Lab
- * di Hnfz Analyst (Radar & Lab). Hanya dimuat saat pengguna mengklik kartu contoh.
+ * Bank topik populer Radar V2.1 (4 kategori × 12 topik segar bebas jargon)
+ * & 3 skenario data contoh realistis Lab untuk Hnfz Analyst (Radar & Lab).
  */
+
+export const RADAR_TOPIC_CATEGORIES = {
+  'ide-bisnis': {
+    id: 'ide-bisnis',
+    label: 'Ide Bisnis',
+    topics: [
+      {
+        badge: 'Olahraga & Komunitas',
+        badgeBg: 'bg-[#D9F99D]',
+        prompt: 'Bisnis lapangan Padel & komunitas lari di 2026',
+      },
+      {
+        badge: 'Kuliner Lokal',
+        badgeBg: 'bg-[#CCFBF1]',
+        prompt: 'Tren bisnis matcha & kopi susu lokal di 2026',
+      },
+      {
+        badge: 'Jasa Digital',
+        badgeBg: 'bg-[#E0F2FE]',
+        prompt: 'Usaha sampingan jasa AI & konten video pendek untuk UMKM',
+      },
+      {
+        badge: 'Gaya Hidup Sehat',
+        badgeBg: 'bg-[#D9F99D]',
+        prompt: 'Peluang katering sehat harian untuk pekerja kantoran',
+      },
+      {
+        badge: 'Hewan Peliharaan',
+        badgeBg: 'bg-[#CCFBF1]',
+        prompt: 'Bisnis hotel kucing, grooming panggilan & pakan premium',
+      },
+      {
+        badge: 'Hiburan Anak Muda',
+        badgeBg: 'bg-[#E0F2FE]',
+        prompt: 'Peluang bisnis studio foto mandiri (self-photo) tematik di kota Tier-2',
+      },
+      {
+        badge: 'Kuliner Praktis',
+        badgeBg: 'bg-[#D9F99D]',
+        prompt: 'Usaha lauk beku (frozen food) rumahan tanpa pengawet untuk keluarga muda',
+      },
+      {
+        badge: 'Otomotif Harian',
+        badgeBg: 'bg-[#CCFBF1]',
+        prompt: 'Bisnis cuci helm ekspres & perawatan sepatu otomatis di area kampus',
+      },
+      {
+        badge: 'Parfum Lokal',
+        badgeBg: 'bg-[#E0F2FE]',
+        prompt: 'Peluang brand parfum lokal ukuran saku (travel size) di bawah Rp100 ribu',
+      },
+      {
+        badge: 'Sewa Perlengkapan',
+        badgeBg: 'bg-[#D9F99D]',
+        prompt: 'Bisnis sewa alat kemah (camping) & kamera aksi untuk liburan akhir pekan',
+      },
+      {
+        badge: 'Roti & Kudapan',
+        badgeBg: 'bg-[#CCFBF1]',
+        prompt: 'Tren toko roti sourdough & kue basah modern porsi kecil',
+      },
+      {
+        badge: 'Edukasi Anak',
+        badgeBg: 'bg-[#E0F2FE]',
+        prompt: 'Usaha kelas koding, robotik & bahasa Inggris interaktif untuk anak SD',
+      },
+    ],
+  },
+  'cek-hype': {
+    id: 'cek-hype',
+    label: 'Cek Hype',
+    topics: [
+      {
+        badge: 'Tren vs Musiman',
+        badgeBg: 'bg-[#D9F99D]',
+        prompt: 'Olahraga Padel di Indonesia: tren jangka panjang atau sekadar ikut-ikutan?',
+      },
+      {
+        badge: 'Koleksi & Gen Z',
+        badgeBg: 'bg-[#CCFBF1]',
+        prompt: 'Tren blind box & gantungan tas karakter koleksi di kalangan Gen Z',
+      },
+      {
+        badge: 'Tech & Setup',
+        badgeBg: 'bg-[#E0F2FE]',
+        prompt: 'Pasar perlengkapan gaming wireless harga terjangkau di Indonesia',
+      },
+      {
+        badge: 'Sepatu Lari',
+        badgeBg: 'bg-[#D9F99D]',
+        prompt: 'Booming sepatu lari brand lokal: beneran awet atau menang viral?',
+      },
+      {
+        badge: 'Kuliner Viral',
+        badgeBg: 'bg-[#CCFBF1]',
+        prompt: 'Tren cokelat Dubai, mochi & dessert viral: berapa lama biasanya bertahan?',
+      },
+      {
+        badge: 'Gaya Busana',
+        badgeBg: 'bg-[#E0F2FE]',
+        prompt: 'Tren baju thrift & gaya vintage Jepang di kalangan mahasiswa',
+      },
+      {
+        badge: 'Perangkat Kerja',
+        badgeBg: 'bg-[#D9F99D]',
+        prompt: 'Tren keyboard mekanik custom & meja kerja ergonomis di rumah',
+      },
+      {
+        badge: 'Kebugaran',
+        badgeBg: 'bg-[#CCFBF1]',
+        prompt: 'Studio Pilates & kelas olahraga butik: pasarnya masih tumbuh atau mulai jenuh?',
+      },
+      {
+        badge: 'Minuman Sehat',
+        badgeBg: 'bg-[#E0F2FE]',
+        prompt: 'Minuman kolagen & jus cold-pressed: kebutuhan rutin atau tren sesaat?',
+      },
+      {
+        badge: 'Gawai Pintar',
+        badgeBg: 'bg-[#D9F99D]',
+        prompt: 'Cincin pintar (smart ring) & jam tangan lari murah di pasar Indonesia',
+      },
+      {
+        badge: 'Wisata Singkat',
+        badgeBg: 'bg-[#CCFBF1]',
+        prompt: 'Tren glamping & kabin estetik dekat kota besar saat akhir pekan',
+      },
+    ],
+  },
+  komparasi: {
+    id: 'komparasi',
+    label: 'Komparasi',
+    topics: [
+      {
+        badge: 'Persaingan Produk',
+        badgeBg: 'bg-[#D9F99D]',
+        prompt: 'Skincare lokal vs Korea: siapa yang lebih unggul di 2026?',
+      },
+      {
+        badge: 'Kanal Jualan',
+        badgeBg: 'bg-[#CCFBF1]',
+        prompt: 'Jualan di Shopee vs TikTok Shop untuk brand lokal yang baru mulai',
+      },
+      {
+        badge: 'Mobilitas Kota',
+        badgeBg: 'bg-[#E0F2FE]',
+        prompt: 'Motor listrik vs motor bensin untuk pemakaian harian di kota besar',
+      },
+      {
+        badge: 'Model Bisnis F&B',
+        badgeBg: 'bg-[#D9F99D]',
+        prompt: 'Buka kedai kopi ruko kecil vs gerobak kopi keliling: mana lebih cepat balik modal?',
+      },
+      {
+        badge: 'Strategi Promosi',
+        badgeBg: 'bg-[#CCFBF1]',
+        prompt: 'Endorse kreator mikro (micro-influencer) vs pasang iklan berbayar untuk UMKM',
+      },
+      {
+        badge: 'Tablet vs Laptop',
+        badgeBg: 'bg-[#E0F2FE]',
+        prompt: 'Tablet plus keyboard vs laptop tipis Rp7 jutaan untuk kuliah & kerja mobile',
+      },
+      {
+        badge: 'Kopi vs Teh',
+        badgeBg: 'bg-[#D9F99D]',
+        prompt: 'Gerai teh buah segar vs kopi susu gula aren di area kampus & sekolah',
+      },
+      {
+        badge: 'Belanja Harian',
+        badgeBg: 'bg-[#CCFBF1]',
+        prompt: 'Belanja sayur lewat aplikasi instan vs minimarket dekat rumah di kota besar',
+      },
+      {
+        badge: 'Sistem Bayar',
+        badgeBg: 'bg-[#E0F2FE]',
+        prompt: 'Langganan bulanan vs beli putus sekali bayar untuk aplikasi produktivitas',
+      },
+      {
+        badge: 'Layanan Ekspedisi',
+        badgeBg: 'bg-[#D9F99D]',
+        prompt: 'Kurir instan dalam kota vs pengiriman reguler gratis ongkir untuk bisnis kuliner',
+      },
+      {
+        badge: 'Karier Digital',
+        badgeBg: 'bg-[#CCFBF1]',
+        prompt: 'Kerja lepas (freelance) klien luar negeri vs bangun agensi lokal sendiri',
+      },
+    ],
+  },
+  'riset-kuliah': {
+    id: 'riset-kuliah',
+    label: 'Riset Kuliah',
+    topics: [
+      {
+        badge: 'Keuangan Gen Z',
+        badgeBg: 'bg-[#D9F99D]',
+        prompt: 'Perilaku belanja tunda bayar (Paylater) & cicilan Gen Z Indonesia',
+      },
+      {
+        badge: 'Ekonomi Digital',
+        badgeBg: 'bg-[#CCFBF1]',
+        prompt: 'Adopsi dompet digital & pembayaran QRIS pada pedagang kota Tier-2',
+      },
+      {
+        badge: 'Otomotif & Energi',
+        badgeBg: 'bg-[#E0F2FE]',
+        prompt: 'Peta persaingan mobil listrik (EV) di pasar Indonesia',
+      },
+      {
+        badge: 'Dunia Kerja',
+        badgeBg: 'bg-[#D9F99D]',
+        prompt: 'Dampak otomasi AI terhadap lowongan kerja lulusan baru (fresh graduate)',
+      },
+      {
+        badge: 'Belanja Live',
+        badgeBg: 'bg-[#CCFBF1]',
+        prompt: 'Pengaruh siaran langsung (live shopping) terhadap belanja impulsif mahasiswa',
+      },
+      {
+        badge: 'Lingkungan & Ritel',
+        badgeBg: 'bg-[#E0F2FE]',
+        prompt: 'Minat konsumen muda terhadap kemasan isi ulang (refill) & produk ramah lingkungan',
+      },
+      {
+        badge: 'Hiburan & Musik',
+        badgeBg: 'bg-[#D9F99D]',
+        prompt: 'Ekonomi konser musik & festival akhir pekan terhadap UMKM perhotelan lokal',
+      },
+      {
+        badge: 'Pertanian Modern',
+        badgeBg: 'bg-[#CCFBF1]',
+        prompt: 'Peluang rantai pasok sayur langsung dari petani ke restoran kota besar',
+      },
+      {
+        badge: 'Pendidikan Daring',
+        badgeBg: 'bg-[#E0F2FE]',
+        prompt: 'Pergeseran minat bootcamp karier intensif vs kursus mandiri singkat',
+      },
+      {
+        badge: 'Kesehatan Mental',
+        badgeBg: 'bg-[#D9F99D]',
+        prompt: 'Tren penggunaan aplikasi konseling daring di kalangan pekerja muda perkotaan',
+      },
+      {
+        badge: 'Hunian Perkotaan',
+        badgeBg: 'bg-[#CCFBF1]',
+        prompt: 'Preferensi kost eksklusif (co-living) dekat transportasi umum vs sewa rumah pinggiran',
+      },
+    ],
+  },
+};
 
 export const SAMPLE_DATASETS = {
   umkm: {
     id: 'umkm',
     name: 'Evaluasi Penjualan & Margin UMKM',
     filename: 'penjualan_margin_umkm_2026.csv',
-    badge: 'UMKM & Margin',
+    badge: 'UMKM & Laba',
     rowCountLabel: '18 baris',
     description:
-      'Data penjualan bulanan, diskon, biaya iklan, margin kotor, dan tingkat retur di Shopee, Tokopedia, TikTok Shop & Toko Offline.',
+      'Data penjualan bulanan, diskon, biaya iklan, persentase laba kotor, dan tingkat retur di Shopee, Tokopedia, TikTok Shop & Toko Offline.',
     suggestedGoal:
-      'Evaluasi produk dan kanal dengan margin paling sehat, serta identifikasi penyebab lonjakan retur dan diskon yang menggerus laba.',
+      'Evaluasi produk dan kanal dengan laba paling sehat, serta temukan penyebab lonjakan retur dan diskon yang menggerus keuntungan.',
     csv: `bulan,lini_produk,kanal_penjualan,unit_terjual,omzet_juta,diskon_persen,biaya_iklan_juta,margin_kotor_persen,retur_persen
 2026-01,Kopi Susu Literan,Shopee,420,35.7,8,4.2,38.5,1.4
 2026-01,Matcha Ceremonial,TikTok Shop,310,34.1,10,5.1,42.0,1.9
@@ -39,20 +291,20 @@ export const SAMPLE_DATASETS = {
     id: 'ulasan',
     name: 'Analisis Review Pelanggan',
     filename: 'analisis_ulasan_pelanggan_2026.csv',
-    badge: 'Sentimen & Produk',
+    badge: 'Kepuasan & Produk',
     rowCountLabel: '18 baris',
     description:
-      'Rekap rating bintang, keluhan kemasan, kecepatan pengiriman, dan tingkat pembelian ulang pelanggan di berbagai kota.',
+      'Rekap rating bintang, keluhan kemasan, kecepatan pengiriman, dan persentase beli ulang pelanggan di berbagai wilayah.',
     suggestedGoal:
-      'Temukan penyebab utama turunnya rating pada lini produk atau wilayah tertentu serta faktor pendorong repeat order tertinggi.',
-    csv: `bulan,lini_produk,wilayah_kirim,jumlah_ulasan,rating_bintang,keluhan_kemasan_persen,rata_hari_kirim,repeat_order_persen,topik_komentar_utama
+      'Temukan penyebab utama turunnya rating pada lini produk atau wilayah tertentu serta faktor pendorong beli ulang tertinggi.',
+    csv: `bulan,lini_produk,wilayah_kirim,jumlah_ulasan,rating_bintang,keluhan_kemasan_persen,rata_hari_kirim,beli_ulang_persen,topik_komentar_utama
 2026-01,Serum Niacinamide,Jabodetabek,340,4.85,1.8,1.4,44.2,Tekstur ringan & cepat meresap
 2026-01,Sunscreen Gel SPF50,Jawa Barat,290,4.78,2.1,1.9,41.5,Tidak whitecast & nyaman dipakai
 2026-01,Toner Eksfoliasi Botol Kaca,Luar Jawa,165,3.62,21.4,5.8,16.0,Botol rembes & kardus penyok saat tiba
 2026-02,Serum Niacinamide,Jawa Timur,310,4.81,2.4,2.3,42.8,Kulit lebih cerah dalam 2 minggu
 2026-02,Moisturizer Ceramide,Jabodetabek,385,4.88,1.2,1.3,48.6,Cocok untuk kulit sensitif
 2026-02,Toner Eksfoliasi Botol Kaca,Sumatera,180,3.55,24.0,6.2,14.8,Segel tutup kurang rapat di perjalanan jauh
-2026-03,Sunscreen Gel SPF50,Jabodetabek,420,4.84,1.5,1.4,45.9,Repeat order karena harga terjangkau
+2026-03,Sunscreen Gel SPF50,Jabodetabek,420,4.84,1.5,1.4,45.9,Beli ulang karena harga terjangkau
 2026-03,Moisturizer Ceramide,Jawa Tengah,275,4.79,2.2,2.1,43.0,Melembapkan tanpa rasa lengket
 2026-03,Facial Wash Gentle,Kalimantan,150,4.12,11.5,4.9,24.5,Pump kadang macet saat diterima
 2026-04,Serum Niacinamide,Jabodetabek,455,4.87,1.4,1.3,47.4,Efektif samarkan noda bekas jerawat
@@ -70,30 +322,30 @@ export const SAMPLE_DATASETS = {
     id: 'kampanye',
     name: 'Perbandingan Performa Kampanye',
     filename: 'performa_kampanye_digital_2026.csv',
-    badge: 'Marketing & ROAS',
+    badge: 'Iklan & Penjualan',
     rowCountLabel: '18 baris',
     description:
-      'Perbandingan biaya iklan, klik, konversi order, CPA, dan ROAS antara TikTok Ads, Meta Ads, Google Search & KOL Affiliate.',
+      'Perbandingan biaya iklan, klik, jumlah pesanan, dan kelipatan omzet dibanding biaya iklan di TikTok, Meta, Google Search & Kreator Afiliasi.',
     suggestedGoal:
-      'Bandingkan efisiensi ROAS dan biaya per konversi antar kanal kampanye, lalu susun rekomendasi realokasi budget iklan.',
-    csv: `periode,kanal_kampanye,format_iklan,budget_juta,tayangan_ribu,klik,konversi_order,pendapatan_juta,roas
-2026-01,TikTok Ads,Video Pendek UGC,18.0,640,14200,540,86.4,4.80
-2026-01,Meta Ads,Carousel Katalog,22.0,410,9800,390,66.3,3.01
-2026-01,Google Search,Kata Kunci Brand,12.0,95,6400,430,77.4,6.45
-2026-02,KOL Affiliate,Live Streaming,15.0,520,16800,690,103.5,6.90
-2026-02,Meta Ads,Banner Awareness,25.0,890,7100,115,19.6,0.78
-2026-02,TikTok Ads,Spark Ads Review,19.5,710,15900,610,97.6,5.01
+      'Bandingkan hasil penjualan per biaya iklan antar kanal promosi, temukan iklan yang boncos, dan susun realokasi anggaran terbaik.',
+    csv: `periode,kanal_kampanye,format_iklan,biaya_iklan_juta,tayangan_ribu,klik,jumlah_pesanan,omzet_juta,rasio_omzet_per_iklan
+2026-01,TikTok Ads,Video Pendek Pengguna,18.0,640,14200,540,86.4,4.80
+2026-01,Meta Ads,Katalog Geser,22.0,410,9800,390,66.3,3.01
+2026-01,Google Search,Kata Kunci Nama Brand,12.0,95,6400,430,77.4,6.45
+2026-02,Kreator Afiliasi,Siaran Langsung,15.0,520,16800,690,103.5,6.90
+2026-02,Meta Ads,Banner Pengenalan,25.0,890,7100,115,19.6,0.78
+2026-02,TikTok Ads,Video Ulasan Jujur,19.5,710,15900,610,97.6,5.01
 2026-03,Google Search,Kata Kunci Kompetitor,18.0,130,5200,165,28.1,1.56
-2026-03,KOL Affiliate,Video Tutorial,16.5,580,17400,720,111.6,6.76
-2026-03,Meta Ads,Retargeting Keranjang,14.0,210,8300,510,89.3,6.38
-2026-04,TikTok Ads,Video Pendek UGC,24.0,860,19400,760,121.6,5.07
-2026-04,Meta Ads,Banner Awareness,28.0,960,7400,108,18.4,0.66
-2026-04,Google Search,Kata Kunci Brand,13.5,110,7200,485,87.3,6.47
-2026-05,KOL Affiliate,Live Streaming,21.0,740,22600,940,145.7,6.94
-2026-05,Meta Ads,Retargeting Keranjang,16.0,245,9400,585,102.4,6.40
-2026-05,TikTok Ads,Spark Ads Review,22.0,790,18100,705,112.8,5.13
-2026-06,KOL Affiliate,Bundling Eksklusif,24.0,830,25400,1060,169.6,7.07
-2026-06,Meta Ads,Carousel Katalog,20.0,390,9200,375,63.8,3.19
-2026-06,Google Search,Kata Kunci Non-Brand,19.0,160,6100,210,35.7,1.88`,
+2026-03,Kreator Afiliasi,Video Tutorial,16.5,580,17400,720,111.6,6.76
+2026-03,Meta Ads,Iklan Pengingat Keranjang,14.0,210,8300,510,89.3,6.38
+2026-04,TikTok Ads,Video Pendek Pengguna,24.0,860,19400,760,121.6,5.07
+2026-04,Meta Ads,Banner Pengenalan,28.0,960,7400,108,18.4,0.66
+2026-04,Google Search,Kata Kunci Nama Brand,13.5,110,7200,485,87.3,6.47
+2026-05,Kreator Afiliasi,Siaran Langsung,21.0,740,22600,940,145.7,6.94
+2026-05,Meta Ads,Iklan Pengingat Keranjang,16.0,245,9400,585,102.4,6.40
+2026-05,TikTok Ads,Video Ulasan Jujur,22.0,790,18100,705,112.8,5.13
+2026-06,Kreator Afiliasi,Paket Hemat Eksklusif,24.0,830,25400,1060,169.6,7.07
+2026-06,Meta Ads,Katalog Geser,20.0,390,9200,375,63.8,3.19
+2026-06,Google Search,Kata Kunci Umum,19.0,160,6100,210,35.7,1.88`,
   },
 };
