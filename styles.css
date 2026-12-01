@@ -31,6 +31,19 @@ html {
   scroll-behavior: smooth;
 }
 
+/* Temporary Scroll Lock While 3-Agent Analysis Pipeline is RUNNING (PC, Laptop & Mobile) */
+html.is-scroll-locked,
+body.is-scroll-locked {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+  touch-action: none;
+}
+
+body.is-scroll-locked #results-quick-tabs {
+  pointer-events: none;
+  opacity: 0.55;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -824,8 +837,9 @@ code {
   background-color: var(--pulse-cobalt-hover);
 }
 
-/* Sticky Quick-Jump Tabs Bar */
+/* Sticky Quick-Jump Tabs Bar + Smooth Left-Right Gliding Pill */
 .quick-tabs-strip {
+  position: relative;
   scrollbar-width: none;
   -ms-overflow-style: none;
   -webkit-overflow-scrolling: touch;
@@ -845,7 +859,85 @@ body[data-mode="studio"] .quick-tabs-bar {
   background-color: rgba(17, 18, 22, 0.97);
 }
 
+/* Smooth Sliding Glider for [ Radar | Lab ] Navbar Mode Switcher */
+.nav-pill-group {
+  position: relative;
+}
+
+.nav-mode-glider {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: 0;
+  border-radius: 0.375rem;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition:
+    transform 320ms var(--ease-silk),
+    width 320ms var(--ease-silk),
+    background-color 240ms var(--ease-silk),
+    opacity 160ms ease;
+  will-change: transform, width;
+}
+
+.nav-pill-group.has-glider .nav-mode-glider {
+  opacity: 1;
+}
+
+body[data-mode="pulse"] .nav-mode-glider {
+  background-color: var(--pulse-ink);
+}
+
+body[data-mode="studio"] .nav-mode-glider {
+  background-color: var(--studio-accent);
+}
+
+.nav-mode-btn {
+  background-color: transparent;
+  transition:
+    color 220ms var(--ease-silk),
+    transform 160ms var(--ease-silk);
+}
+
+/* Smooth Sliding Glider for Quick-Jump Tabs */
+.quick-tab-glider {
+  position: absolute;
+  left: 0;
+  top: 0.375rem;
+  height: calc(100% - 0.75rem);
+  width: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition:
+    transform 320ms var(--ease-silk),
+    width 320ms var(--ease-silk),
+    background-color 220ms var(--ease-silk),
+    border-color 220ms var(--ease-silk),
+    opacity 180ms ease;
+  will-change: transform, width;
+}
+
+.quick-tabs-strip.has-glider .quick-tab-glider {
+  opacity: 1;
+}
+
+body[data-mode="pulse"] .quick-tab-glider {
+  background-color: var(--pulse-ink);
+  border: 1px solid var(--pulse-ink);
+}
+
+body[data-mode="studio"] .quick-tab-glider {
+  background-color: rgba(99, 102, 241, 0.22);
+  border: 1px solid rgba(129, 140, 248, 0.48);
+}
+
 .quick-jump-btn {
+  position: relative;
+  z-index: 1;
   flex-shrink: 0;
   white-space: nowrap;
   padding: 0.28rem 0.78rem;
@@ -855,9 +947,9 @@ body[data-mode="studio"] .quick-tabs-bar {
   border: 1px solid transparent;
   cursor: pointer;
   transition:
-    background-color 0.18s var(--ease-silk),
-    color 0.18s var(--ease-silk),
-    border-color 0.18s var(--ease-silk);
+    background-color 0.2s var(--ease-silk),
+    color 0.22s var(--ease-silk),
+    border-color 0.2s var(--ease-silk);
 }
 
 body[data-mode="pulse"] .quick-jump-btn {
@@ -865,7 +957,7 @@ body[data-mode="pulse"] .quick-jump-btn {
   background-color: transparent;
 }
 
-body[data-mode="pulse"] .quick-jump-btn:hover {
+body[data-mode="pulse"] .quick-jump-btn:hover:not(.is-active) {
   color: var(--pulse-ink);
   background-color: var(--pulse-subtle);
 }
@@ -877,12 +969,17 @@ body[data-mode="pulse"] .quick-jump-btn.is-active {
   font-weight: 700;
 }
 
+body[data-mode="pulse"] .quick-tabs-strip.has-glider .quick-jump-btn.is-active {
+  background-color: transparent;
+  border-color: transparent;
+}
+
 body[data-mode="studio"] .quick-jump-btn {
   color: #a1a1aa;
   background-color: transparent;
 }
 
-body[data-mode="studio"] .quick-jump-btn:hover {
+body[data-mode="studio"] .quick-jump-btn:hover:not(.is-active) {
   color: #f4f4f5;
   background-color: rgba(255, 255, 255, 0.05);
 }
@@ -891,6 +988,11 @@ body[data-mode="studio"] .quick-jump-btn.is-active {
   background-color: rgba(99, 102, 241, 0.2);
   color: #e0e7ff;
   border-color: rgba(129, 140, 248, 0.45);
+}
+
+body[data-mode="studio"] .quick-tabs-strip.has-glider .quick-jump-btn.is-active {
+  background-color: transparent;
+  border-color: transparent;
 }
 
 .jump-anchor {
@@ -1879,6 +1981,229 @@ body[data-mode="studio"] .btn-showcase-secondary:hover {
   transform: translateY(-2px);
 }
 
+/* =========================================================
+   Engaging Fixed-Height Live Processing Card (Zero Layout Shift)
+   ========================================================= */
+.loading-stage-card {
+  height: 158px;
+  min-height: 158px;
+  max-height: 158px;
+  overflow: hidden;
+}
+
+body[data-mode="pulse"] .loading-stage-card {
+  background-image: linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 100%);
+}
+
+body[data-mode="pulse"] .loading-step-pill {
+  background-color: var(--pulse-lime);
+  border: 1.5px solid var(--pulse-ink);
+  color: var(--pulse-ink);
+}
+
+body[data-mode="studio"] .loading-step-pill {
+  background-color: rgba(37, 70, 240, 0.22);
+  border: 1px solid rgba(129, 140, 248, 0.45);
+  color: #E0E7FF;
+}
+
+/* 3-Bar Live Data Scanner Indicator */
+.loading-scan-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 11px;
+}
+
+.loading-scan-bars span {
+  display: block;
+  width: 2.5px;
+  border-radius: 9999px;
+  animation: loadingBarBounce 0.95s ease-in-out infinite;
+}
+
+body[data-mode="pulse"] .loading-scan-bars span {
+  background-color: var(--pulse-cobalt);
+}
+
+body[data-mode="studio"] .loading-scan-bars span {
+  background-color: #D9F99D;
+}
+
+.loading-scan-bars span:nth-child(1) {
+  height: 5px;
+  animation-delay: 0ms;
+}
+
+.loading-scan-bars span:nth-child(2) {
+  height: 10px;
+  animation-delay: 160ms;
+}
+
+.loading-scan-bars span:nth-child(3) {
+  height: 7px;
+  animation-delay: 320ms;
+}
+
+@keyframes loadingBarBounce {
+  0%,
+  100% {
+    transform: scaleY(0.45);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scaleY(1.1);
+    opacity: 1;
+  }
+}
+
+/* Subtle Text Shimmer + Bouncing Wave Dots */
+body[data-mode="pulse"] .loading-shimmer-text {
+  background-image: linear-gradient(
+    90deg,
+    #111827 0%,
+    #111827 36%,
+    #2546F0 50%,
+    #111827 64%,
+    #111827 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: loadingTextShimmer 2.4s linear infinite;
+}
+
+body[data-mode="studio"] .loading-shimmer-text {
+  background-image: linear-gradient(
+    90deg,
+    #F4F4F5 0%,
+    #F4F4F5 36%,
+    #D9F99D 50%,
+    #F4F4F5 64%,
+    #F4F4F5 100%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: loadingTextShimmer 2.4s linear infinite;
+}
+
+@keyframes loadingTextShimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+.loading-copy-swap {
+  display: inline-block;
+  animation: loadingCopyFade 240ms var(--ease-silk) both;
+}
+
+@keyframes loadingCopyFade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.loading-wave-dots {
+  display: inline-flex;
+  margin-left: 1px;
+  font-weight: 800;
+}
+
+body[data-mode="pulse"] .loading-wave-dots {
+  color: var(--pulse-cobalt);
+}
+
+body[data-mode="studio"] .loading-wave-dots {
+  color: #D9F99D;
+}
+
+.loading-wave-dots span {
+  display: inline-block;
+  animation: loadingDotWave 1.2s ease-in-out infinite;
+}
+
+.loading-wave-dots span:nth-child(2) {
+  animation-delay: 180ms;
+}
+
+.loading-wave-dots span:nth-child(3) {
+  animation-delay: 360ms;
+}
+
+@keyframes loadingDotWave {
+  0%,
+  65%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  32% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+/* Segmented Smooth Progress Track Inside Processing Card */
+.loading-progress-track {
+  width: 13.5rem;
+  max-width: 75%;
+  height: 6px;
+  border-radius: 9999px;
+  overflow: hidden;
+  position: relative;
+}
+
+body[data-mode="pulse"] .loading-progress-track {
+  background-color: #E2E8F0;
+  border: 1px solid rgba(17, 24, 39, 0.25);
+}
+
+body[data-mode="studio"] .loading-progress-track {
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.loading-progress-fill {
+  height: 100%;
+  border-radius: 9999px;
+  position: relative;
+  overflow: hidden;
+  transition: width 620ms var(--ease-silk);
+}
+
+body[data-mode="pulse"] .loading-progress-fill {
+  background-color: var(--pulse-cobalt);
+}
+
+body[data-mode="studio"] .loading-progress-fill {
+  background-color: #D9F99D;
+}
+
+.loading-progress-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.45) 50%,
+    transparent 100%
+  );
+  animation: stepperSweep 1.35s ease-in-out infinite;
+}
+
 @media (max-width: 639.98px) {
   .jump-anchor {
     scroll-margin-top: 10.25rem;
@@ -2093,9 +2418,18 @@ body.is-initial-load .hero-seq-card-3 {
 
   .share-showcase-card,
   .floating-next-pill,
-  .live-status-popover {
+  .live-status-popover,
+  .nav-mode-glider,
+  .quick-tab-glider,
+  .loading-progress-fill {
     animation: none !important;
     transition: none !important;
+  }
+
+  .loading-shimmer-text {
+    animation: none !important;
+    background: none !important;
+    color: inherit !important;
   }
 
   .radar-cat-pill:hover,

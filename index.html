@@ -47,7 +47,7 @@
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
 
-  <link rel="stylesheet" href="./styles.css?v=2.3.1" />
+  <link rel="stylesheet" href="./styles.css?v=2.3.3" />
 </head>
 <body data-mode="pulse" class="is-initial-load">
   <!-- =========================================================
@@ -134,17 +134,19 @@
           </h1>
         </div>
 
-        <!-- Prominent Mode Switcher: [ Radar ] | [ Lab ] -->
+        <!-- Prominent Mode Switcher: [ Radar ] | [ Lab ] with Smooth Sliding Glider -->
         <div
-          class="nav-pill-group inline-flex items-center p-0.5 rounded-lg shrink-0"
+          id="nav-mode-group"
+          class="nav-pill-group relative inline-flex items-center p-0.5 rounded-lg shrink-0"
           role="group"
           aria-label="Pilih mode Radar atau Lab"
         >
+          <span id="nav-mode-glider" class="nav-mode-glider" aria-hidden="true"></span>
           <button
             type="button"
             id="app-mode-pulse"
             data-app-mode="pulse"
-            class="px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-colors"
+            class="nav-mode-btn relative z-[1] px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer"
           >
             Radar
           </button>
@@ -152,7 +154,7 @@
             type="button"
             id="app-mode-studio"
             data-app-mode="studio"
-            class="px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-colors"
+            class="nav-mode-btn relative z-[1] px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer"
           >
             Lab
           </button>
@@ -209,9 +211,10 @@
       <div class="max-w-6xl mx-auto px-3 sm:px-6">
         <nav
           id="quick-tabs-radar"
-          class="quick-tabs-strip flex items-center gap-1.5 py-1.5 overflow-x-auto"
+          class="quick-tabs-strip relative flex items-center gap-1.5 py-1.5 overflow-x-auto"
           aria-label="Navigasi cepat bagian hasil Radar"
         >
+          <span class="quick-tab-glider" aria-hidden="true"></span>
           <button type="button" data-jump-target="pulse-section-vibe" class="quick-jump-btn is-active">
             Skor
           </button>
@@ -231,9 +234,10 @@
 
         <nav
           id="quick-tabs-lab"
-          class="quick-tabs-strip hidden flex items-center gap-1.5 py-1.5 overflow-x-auto"
+          class="quick-tabs-strip relative hidden flex items-center gap-1.5 py-1.5 overflow-x-auto"
           aria-label="Navigasi cepat bagian hasil Lab"
         >
+          <span class="quick-tab-glider" aria-hidden="true"></span>
           <button type="button" data-jump-target="section-verdict" class="quick-jump-btn is-active">
             Ringkasan
           </button>
@@ -598,12 +602,29 @@
         </button>
       </div>
 
-      <!-- Calm Transitional Loading State -->
-      <div id="pulse-loading-state" class="bento-flat rounded-2xl p-8 text-center space-y-2">
-        <p class="pulse-heading text-sm font-bold text-[#111827]">Lagi ngulik sinyal pasarnya...</p>
-        <p id="pulse-loading-hint" class="text-xs text-[#4B5563]">
-          Trend Scout lagi memetakan segmen dan pemain utamanya.
+      <!-- Engaging Fixed-Height Live Processing Card (Radar — Locked Geometry for Cursor Sync) -->
+      <div
+        id="pulse-loading-state"
+        class="bento-flat loading-stage-card rounded-2xl px-5 py-6 text-center flex flex-col items-center justify-center gap-2.5"
+      >
+        <div class="loading-step-pill inline-flex items-center gap-2 px-2.5 py-1 rounded-full font-mono text-[10px] font-bold uppercase tracking-wider">
+          <span class="loading-scan-bars" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </span>
+          <span id="pulse-loading-step-label" class="tabular-nums">Langkah 1/3 &middot; Mencari Data</span>
+        </div>
+
+        <p class="pulse-heading text-base sm:text-lg font-bold leading-snug max-w-lg mx-auto m-0">
+          <span id="pulse-loading-title" class="loading-shimmer-text">Lagi cari info &amp; berita terbaru</span><span class="loading-wave-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span>
         </p>
+
+        <p id="pulse-loading-hint" class="text-xs text-[#4B5563] max-w-md mx-auto truncate w-full m-0">
+          Mengecek sumber berita &amp; patokan harga pasar terkini
+        </p>
+
+        <div class="loading-progress-track mt-1" aria-hidden="true">
+          <div id="pulse-loading-progress-fill" class="loading-progress-fill" style="width: 28%"></div>
+        </div>
       </div>
 
       <!-- LEVEL 1: Instant Verdict + 4-Meter Visual Scorecard + 4 Hero Stats -->
@@ -1284,14 +1305,29 @@
         </button>
       </div>
 
+      <!-- Engaging Fixed-Height Live Processing Card (Lab — Locked Geometry for Cursor Sync) -->
       <div
         id="analysis-loading-state"
-        class="surface-card rounded-xl p-8 text-center space-y-2"
+        class="surface-card loading-stage-card rounded-xl px-5 py-6 text-center flex flex-col items-center justify-center gap-2.5"
       >
-        <p class="text-sm font-medium text-zinc-200">Sedang membedah datamu...</p>
-        <p id="loading-stage-hint" class="text-xs text-zinc-400">
-          Data Auditor sedang memindai baris, kolom, dan mendeteksi anomali.
+        <div class="loading-step-pill inline-flex items-center gap-2 px-2.5 py-1 rounded-full font-mono text-[10px] font-semibold uppercase tracking-wider">
+          <span class="loading-scan-bars" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </span>
+          <span id="lab-loading-step-label" class="tabular-nums">Langkah 1/3 &middot; Cek Data</span>
+        </div>
+
+        <p class="text-base sm:text-lg font-semibold leading-snug max-w-lg mx-auto m-0">
+          <span id="lab-loading-title" class="loading-shimmer-text">Lagi cek baris &amp; merapikan datamu</span><span class="loading-wave-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span>
         </p>
+
+        <p id="loading-stage-hint" class="text-xs text-zinc-400 max-w-md mx-auto truncate w-full m-0">
+          Memastikan semua kolom dan angka terbaca lengkap
+        </p>
+
+        <div class="loading-progress-track mt-1" aria-hidden="true">
+          <div id="lab-loading-progress-fill" class="loading-progress-fill" style="width: 30%"></div>
+        </div>
       </div>
 
       <!-- BLOCK A: Deterministic Data Health Strip (Computed Directly from User Input) -->
@@ -1742,6 +1778,6 @@
     aria-live="polite"
   ></div>
 
-  <script type="module" src="./app.js?v=2.3.1"></script>
+  <script type="module" src="./app.js?v=2.3.3"></script>
 </body>
 </html>
