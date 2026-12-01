@@ -1,4 +1,4 @@
-import { RADAR_TOPIC_CATEGORIES, SAMPLE_DATASETS } from './sample-data.js';
+import { RADAR_TOPIC_CATEGORIES, SAMPLE_DATASETS } from './sample-data.js?v=2.3';
 import {
   DEFAULT_PROXY_URL,
   DEFAULT_MODEL,
@@ -11,7 +11,7 @@ import {
   sanitizeExternalUrl,
   runMultiAgentPipeline,
   runPulsePipeline,
-} from './agents.js';
+} from './agents.js?v=2.3';
 
 const STORAGE_KEYS = {
   API_KEY: 'adma_gemini_api_key',
