@@ -1,14 +1,22 @@
+<!--
+  Hnfz Analyst™ — Copyright (c) 2026 T. Hanif A. All Rights Reserved.
+  Unauthorized copying, cloning, or redistribution is strictly prohibited.
+  Official site: https://hnfzanalyst.github.io
+-->
 <!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hnfz Analyst — Radar &amp; Lab</title>
+  <title>Hnfz Analyst&trade; &mdash; Radar &amp; Lab</title>
   <meta
     name="description"
-    content="Hnfz Analyst — Platform AI multi-agen: Radar untuk cek cepat tren &amp; pasar, serta Lab untuk membedah file .csv, tabel, atau catatan riset."
+    content="Hnfz Analyst™ — Platform AI multi-agen: Radar untuk cek cepat tren &amp; pasar, serta Lab untuk membedah file .csv, tabel, atau catatan riset."
   />
-  <meta property="og:title" content="Hnfz Analyst — Radar &amp; Lab" />
+  <meta name="author" content="T. Hanif A." />
+  <meta name="copyright" content="Copyright (c) 2026 T. Hanif A. All Rights Reserved." />
+  <meta name="robots" content="index, follow, noarchive" />
+  <meta property="og:title" content="Hnfz Analyst™ — Radar &amp; Lab" />
   <meta
     property="og:description"
     content="Cek cepat sinyal pasar di Radar atau bedah data mendalam dengan 3 agen AI di Lab."
@@ -47,7 +55,7 @@
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/lucide@0.469.0/dist/umd/lucide.min.js"></script>
 
-  <link rel="stylesheet" href="./styles.css?v=2.3.3" />
+  <link rel="stylesheet" href="./styles.css?v=2.4.1" />
 </head>
 <body data-mode="pulse" class="is-initial-load">
   <!-- =========================================================
@@ -161,7 +169,7 @@
         </div>
       </div>
 
-      <!-- Row 2 on mobile / Right on desktop: Live Telemetry Pill + Export .md + Settings -->
+      <!-- Row 2 on mobile / Right on desktop: Live Telemetry Pill + Settings -->
       <div class="nav-row-secondary w-full sm:w-auto flex items-center justify-between sm:justify-end gap-1.5 sm:gap-2 shrink-0">
         <button
           type="button"
@@ -180,29 +188,15 @@
           <span class="telemetry-chevron text-[9px] opacity-70" aria-hidden="true">&#9662;</span>
         </button>
 
-        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <button
-            type="button"
-            id="btn-export-md"
-            disabled
-            class="nav-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
-            title="Ekspor laporan analisis ke Markdown (.md)"
-          >
-            <i data-lucide="download" class="w-3.5 h-3.5 opacity-70"></i>
-            <span class="hidden sm:inline">Export .md</span>
-            <span class="sm:hidden">.md</span>
-          </button>
-
-          <button
-            type="button"
-            id="btn-open-settings"
-            class="nav-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
-            title="Pengaturan opsional API Key &amp; model Gemini"
-          >
-            <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 opacity-70"></i>
-            <span>Settings</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          id="btn-open-settings"
+          class="nav-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
+          title="Pengaturan AI &amp; API Key (Universal BYOK)"
+        >
+          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 opacity-70"></i>
+          <span>Settings</span>
+        </button>
       </div>
     </div>
 
@@ -273,9 +267,35 @@
       class="max-w-3xl mx-auto px-4 sm:px-6 min-h-[calc(100vh-3.5rem)] py-12 flex flex-col justify-center"
     >
       <div class="text-center space-y-3 mb-7">
-        <span class="hero-seq-badge inline-block px-3 py-1 rounded-full bg-[#D9F99D] border-[1.5px] border-[#111827] font-mono text-[11px] font-bold uppercase tracking-wider text-[#111827]">
-          RADAR &middot; MARKET VIBE CHECK
-        </span>
+        <div class="hero-seq-badge flex justify-center">
+          <span id="radar-hero-badge" class="sig-badge sig-badge--radar" role="status">
+            <span class="sig-badge__chip sig-badge__chip--radar">
+              <svg
+                class="sig-radar-svg"
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              >
+                <circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-opacity="0.34" stroke-width="1.2" />
+                <circle cx="8" cy="8" r="3.6" stroke="currentColor" stroke-opacity="0.52" stroke-width="1.1" />
+                <g class="sig-radar-sweep">
+                  <path d="M8 8L8 1.5A6.5 6.5 0 0 1 13.6 4.8L8 8Z" fill="#D9F99D" fill-opacity="0.58" />
+                  <line x1="8" y1="8" x2="8" y2="1.6" stroke="#D9F99D" stroke-width="1.35" stroke-linecap="round" />
+                </g>
+                <circle class="sig-radar-blip" cx="11.2" cy="4.9" r="1.35" fill="#D9F99D" />
+                <circle cx="8" cy="8" r="1.3" fill="#FFFFFF" />
+              </svg>
+              <span>RADAR</span>
+            </span>
+            <span class="sig-badge__label sig-badge__label--radar">
+              <span>MARKET VIBE CHECK</span>
+              <span class="sig-badge__dot" aria-hidden="true"></span>
+            </span>
+          </span>
+        </div>
         <h2 class="hero-seq-title text-3xl sm:text-5xl font-bold text-[#111827]">
           Kepo pasar apa hari ini?
         </h2>
@@ -653,8 +673,8 @@
           <div id="pulse-scorecard-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
         </div>
 
-        <!-- 4 Hero Stat Bento Tiles (with concise "Artinya:" micro-cues) -->
-        <div id="pulse-stats-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+        <!-- 4 Hero Stat Bento Tiles (Zero-Truncation KPI Grid) -->
+        <div id="pulse-stats-grid" class="kpi-cards-grid"></div>
       </section>
 
       <!-- LEVEL 2: Adaptive Visual Charts (Line vs Horizontal Bar + Insight Headline) -->
@@ -831,9 +851,27 @@
       class="max-w-3xl mx-auto px-4 sm:px-6 min-h-[calc(100vh-3.5rem)] py-10 sm:py-12 flex flex-col justify-center"
     >
       <div class="text-center space-y-3 mb-6">
-        <span class="hero-seq-badge inline-block px-3 py-1 rounded-full bg-indigo-500/15 border border-indigo-400/35 font-mono text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
-          LAB &middot; BEDAH DATA
-        </span>
+        <div class="hero-seq-badge flex justify-center">
+          <span id="lab-hero-badge" class="sig-badge sig-badge--lab" role="status">
+            <span class="sig-badge__chip sig-badge__chip--lab">
+              <svg
+                class="sig-lab-svg"
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              >
+                <rect class="sig-lab-bar sig-lab-bar--1" x="2.2" y="6.5" width="2.6" height="7" rx="1.2" fill="currentColor" />
+                <rect class="sig-lab-bar sig-lab-bar--2" x="6.7" y="2.5" width="2.6" height="11" rx="1.2" fill="currentColor" />
+                <rect class="sig-lab-bar sig-lab-bar--3" x="11.2" y="4.8" width="2.6" height="8.7" rx="1.2" fill="currentColor" />
+              </svg>
+              <span>LAB</span>
+            </span>
+            <span class="sig-badge__label sig-badge__label--lab">BEDAH DATA</span>
+          </span>
+        </div>
         <h2 class="hero-seq-title text-2xl sm:text-4xl font-semibold text-zinc-50 tracking-tight">
           Data apa yang ingin kita bedah hari ini?
         </h2>
@@ -1356,7 +1394,7 @@
           <p id="executive-summary-text" class="text-sm sm:text-lg font-semibold text-zinc-50 leading-relaxed"></p>
         </div>
 
-        <div id="kpi-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+        <div id="kpi-grid" class="kpi-cards-grid"></div>
       </section>
 
       <!-- BLOCK C: Grafik Adaptif + Mini-Table Breakdown "Juara vs Waspada" -->
@@ -1546,30 +1584,44 @@
   </div>
 
   <!-- =========================================================
-       Shared Settings Modal
+       Branded Proprietary Legal Footer (Radar & Lab)
+       ========================================================= -->
+  <footer id="app-legal-footer" class="app-legal-footer">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-1.5 text-center sm:text-left">
+      <span class="legal-footer-brand font-mono text-[11px] font-bold tracking-tight">
+        Hnfz Analyst&trade; &middot; Radar &amp; Lab
+      </span>
+      <span class="legal-footer-copy text-[11px]">
+        &copy; 2026 T. Hanif A. All Rights Reserved.
+      </span>
+    </div>
+  </footer>
+
+  <!-- =========================================================
+       Shared Universal BYOK Settings Modal (Bahasa Indonesia)
        ========================================================= -->
   <div
     id="settings-modal"
-    class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+    class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs"
     role="dialog"
     aria-modal="true"
     aria-labelledby="settings-modal-title"
   >
-    <div class="settings-surface w-full max-w-md rounded-2xl divide-y">
-      <div class="settings-divider px-5 py-4 flex items-center justify-between">
-        <div>
-          <h2 id="settings-modal-title" class="text-sm font-bold">
-            Gemini API &amp; Model Settings
+    <div class="settings-surface w-full max-w-lg rounded-2xl divide-y max-h-[90vh] overflow-y-auto">
+      <div class="settings-divider px-5 py-4 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <h2 id="settings-modal-title" class="text-sm sm:text-base font-bold">
+            Pengaturan AI &amp; API Key
           </h2>
-          <p class="settings-muted text-xs mt-0.5">
-            Free built-in server active &middot; Personal BYOK is optional
+          <p id="settings-modal-subtitle" class="settings-muted text-xs mt-0.5 truncate">
+            Server gratis aktif &middot; API Key pribadi bersifat opsional
           </p>
         </div>
         <button
           type="button"
           id="btn-close-settings"
-          class="settings-muted p-1.5 rounded-lg hover:opacity-80 transition-opacity"
-          aria-label="Close settings"
+          class="settings-muted p-1.5 rounded-lg hover:opacity-80 transition-opacity shrink-0 cursor-pointer"
+          aria-label="Tutup pengaturan"
         >
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
@@ -1577,21 +1629,62 @@
 
       <form id="settings-form" class="settings-divider p-5 space-y-4">
         <div class="settings-callout rounded-xl p-3.5 text-xs leading-relaxed">
-          <strong>Hnfz Analyst works out-of-the-box for free</strong> via our built-in Cloudflare proxy server. Entering your own Gemini API key below is completely optional—ideal if the free server is busy or you prefer your own quota.
+          <strong>Hnfz Analyst&trade;</strong> langsung bisa dipakai gratis lewat server bawaan kami. Memasukkan API Key sendiri bersifat opsional&mdash;kini mendukung Gemini, OpenAI, OpenRouter, Claude, Groq, hingga endpoint custom jika server sedang ramai atau ingin pakai model pilihanmu sendiri.
         </div>
 
+        <!-- Provider Selector Pills + Auto-Detection Badge -->
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="settings-label text-xs font-semibold">Provider AI</span>
+            <span
+              id="settings-detected-badge"
+              class="hidden settings-detected-pill font-mono text-[10px] font-bold px-2 py-0.5 rounded-full"
+            ></span>
+          </div>
+          <div
+            id="settings-provider-pills"
+            class="flex flex-wrap gap-1.5"
+            role="radiogroup"
+            aria-label="Pilih Provider AI"
+          >
+            <button type="button" data-provider="auto" class="provider-pill-btn is-active cursor-pointer">
+              Auto-Detect
+            </button>
+            <button type="button" data-provider="gemini" class="provider-pill-btn cursor-pointer">
+              Gemini
+            </button>
+            <button type="button" data-provider="openai" class="provider-pill-btn cursor-pointer">
+              OpenAI
+            </button>
+            <button type="button" data-provider="openrouter" class="provider-pill-btn cursor-pointer">
+              OpenRouter
+            </button>
+            <button type="button" data-provider="anthropic" class="provider-pill-btn cursor-pointer">
+              Claude
+            </button>
+            <button type="button" data-provider="groq" class="provider-pill-btn cursor-pointer">
+              Groq
+            </button>
+            <button type="button" data-provider="custom" class="provider-pill-btn cursor-pointer">
+              Custom
+            </button>
+          </div>
+        </div>
+
+        <!-- Universal Personal API Key Input -->
         <div>
-          <div class="flex items-center justify-between gap-2 mb-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
             <label for="input-api-key" class="settings-label text-xs font-semibold">
-              Optional Gemini API Key (BYOK)
+              API Key Pribadi &mdash; Universal (Opsional)
             </label>
             <a
-              href="https://aistudio.google.com"
+              id="settings-key-helper-link"
+              href="https://aistudio.google.com/apikey"
               target="_blank"
               rel="noopener noreferrer"
               class="settings-link text-[11px] font-mono font-semibold underline underline-offset-2"
             >
-              Get free key at aistudio.google.com &nearr;
+              Dapatkan key gratis (Gemini) &nearr;
             </a>
           </div>
           <div class="relative">
@@ -1599,52 +1692,73 @@
               type="password"
               id="input-api-key"
               autocomplete="off"
-              placeholder="Leave blank to use Free Server, or paste AIzaSy..."
-              class="settings-input w-full rounded-lg outline-none pl-3 pr-14 py-2 text-xs font-mono"
+              placeholder="Kosongkan untuk Server Gratis, atau tempel API key (AIza / sk- / gsk_...)"
+              class="settings-input w-full rounded-lg outline-none pl-3 pr-24 py-2 text-xs font-mono"
             />
             <button
               type="button"
               id="btn-toggle-key-visibility"
-              class="settings-muted absolute right-2 top-1/2 -translate-y-1/2 px-2 py-0.5 text-[11px] font-mono"
+              class="settings-muted absolute right-2 top-1/2 -translate-y-1/2 px-2 py-0.5 text-[11px] font-mono cursor-pointer"
             >
-              Show
+              Lihat
             </button>
           </div>
           <p class="settings-muted text-[11px] mt-1.5">
-            Saved locally in your browser's <code class="font-mono">localStorage</code> only.
+            Disimpan lokal di browser kamu (<code class="font-mono">localStorage</code>) &mdash; tidak pernah dikirim ke server kami.
           </p>
         </div>
 
-        <div>
-          <div class="flex items-center justify-between gap-2 mb-1.5">
-            <label for="input-model-name" class="settings-label text-xs font-semibold">
-              Model Name
+        <!-- Conditional Custom OpenAI-Compatible Base URL -->
+        <div id="settings-custom-url-wrap" class="hidden space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <label for="input-custom-base-url" class="settings-label text-xs font-semibold">
+              Base URL Endpoint (OpenAI-Compatible)
             </label>
-            <span class="settings-muted text-[11px] font-mono">
-              Active: <strong id="settings-active-model-label" class="font-bold">gemini-3-flash-preview</strong>
+            <span class="settings-muted text-[10px] font-mono">Wajib untuk Custom</span>
+          </div>
+          <input
+            type="url"
+            id="input-custom-base-url"
+            autocomplete="off"
+            placeholder="https://api.deepseek.com/v1"
+            class="settings-input w-full rounded-lg outline-none px-3 py-2 text-xs font-mono"
+          />
+          <p class="settings-muted text-[11px]">
+            Otomatis menambahkan <code class="font-mono">/chat/completions</code> jika belum disertakan.
+          </p>
+        </div>
+
+        <!-- Dynamic Model Name + Provider Quick-Select Chips -->
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+            <label for="input-model-name" class="settings-label text-xs font-semibold">
+              Nama Model
+            </label>
+            <span class="settings-muted text-[11px] font-mono truncate max-w-[230px]">
+              Aktif: <strong id="settings-active-model-label" class="font-bold">gemini-3-flash-preview</strong>
             </span>
           </div>
           <input
             type="text"
             id="input-model-name"
             value="gemini-3-flash-preview"
-            placeholder="gemini-3-flash-preview"
+            placeholder="gemini-flash-lite-latest"
             class="settings-input w-full rounded-lg outline-none px-3 py-2 text-xs font-mono"
           />
-          <div class="flex flex-wrap gap-1.5 mt-2">
-            <button
-              type="button"
-              data-model-preset="gemini-3-flash-preview"
-              class="model-preset-btn settings-secondary-btn text-[11px] font-mono px-2.5 py-0.5 rounded-md"
-            >
-              gemini-3-flash-preview
-            </button>
+          <div id="settings-model-chips" class="flex flex-wrap gap-1.5 mt-2">
             <button
               type="button"
               data-model-preset="gemini-flash-lite-latest"
-              class="model-preset-btn settings-secondary-btn text-[11px] font-mono px-2.5 py-0.5 rounded-md"
+              class="model-preset-btn settings-secondary-btn text-[11px] font-mono px-2.5 py-0.5 rounded-md cursor-pointer"
             >
               gemini-flash-lite-latest
+            </button>
+            <button
+              type="button"
+              data-model-preset="gemini-2.5-flash"
+              class="model-preset-btn settings-secondary-btn text-[11px] font-mono px-2.5 py-0.5 rounded-md cursor-pointer"
+            >
+              gemini-2.5-flash
             </button>
           </div>
         </div>
@@ -1653,23 +1767,23 @@
           <button
             type="button"
             id="btn-clear-settings"
-            class="settings-secondary-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-opacity hover:opacity-85"
+            class="settings-secondary-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-opacity hover:opacity-85 cursor-pointer"
           >
-            Clear Key (Use Free Server)
+            Hapus Key (Pakai Server Gratis)
           </button>
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 ml-auto">
             <button
               type="button"
               id="btn-cancel-settings"
-              class="settings-secondary-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-opacity hover:opacity-85"
+              class="settings-secondary-btn px-3 py-1.5 rounded-lg text-xs font-semibold transition-opacity hover:opacity-85 cursor-pointer"
             >
-              Cancel
+              Batal
             </button>
             <button
               type="submit"
               class="settings-save-btn px-4 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
             >
-              Save
+              Simpan
             </button>
           </div>
         </div>
@@ -1778,6 +1892,6 @@
     aria-live="polite"
   ></div>
 
-  <script type="module" src="./app.js?v=2.3.3"></script>
+  <script type="module" src="./app.js?v=2.4.1"></script>
 </body>
 </html>

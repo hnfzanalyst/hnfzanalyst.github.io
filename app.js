@@ -1,43 +1,61 @@
-import { RADAR_TOPIC_CATEGORIES, SAMPLE_DATASETS } from './sample-data.js?v=2.3.3';
+/*!
+ * Hnfz Analyst™ — Copyright (c) 2026 T. Hanif A. All Rights Reserved.
+ * Unauthorized copying, cloning, or redistribution is strictly prohibited.
+ * Official site: https://hnfzanalyst.github.io
+ */
+
+import { RADAR_TOPIC_CATEGORIES, SAMPLE_DATASETS } from './sample-data.js?v=2.4.1';
 import {
   DEFAULT_PROXY_URL,
   DEFAULT_MODEL,
+  BYOK_PROVIDERS,
   AGENT_IDS,
   PULSE_AGENT_IDS,
   AGENT_STATUS,
+  detectProviderFromApiKey,
+  resolveEffectiveProvider,
+  normalizeCustomEndpointUrl,
+  isModelMatchingProvider,
   resolveActiveModel,
   migrateStoredModelId,
   normalizeSourceId,
   sanitizeExternalUrl,
   runMultiAgentPipeline,
   runPulsePipeline,
-} from './agents.js?v=2.3.3';
+} from './agents.js?v=2.4.1';
 
 const STORAGE_KEYS = {
   API_KEY: 'adma_gemini_api_key',
   MODEL_NAME: 'adma_gemini_model',
+  PROVIDER: 'hnfz_byok_provider',
+  CUSTOM_BASE_URL: 'hnfz_byok_base_url',
 };
+
+const ALLOWED_HOSTNAMES = new Set([
+  'hnfzanalyst.github.io',
+  'hnfzanalyst.pages.dev',
+  'localhost',
+  '127.0.0.1',
+]);
 
 const MAX_PREVIEW_ROWS = 10;
 
 const PROXY_BUSY_MESSAGE =
-  'Server gratis lagi rame banget nih. Tunggu sebentar, atau pakai Gemini API Key gratismu sendiri di Settings biar langsung lancar!';
+  'Server gratis lagi rame banget nih. Tunggu sebentar, atau masukkan API Key pribadimu (Gemini / OpenAI / OpenRouter / Claude / Groq) di Settings biar langsung lancar!';
 
-// Studio Chart Palette
-const STUDIO_PALETTE = ['#6366f1', '#2dd4bf', '#fbbf24', '#fb7185', '#60a5fa', '#94a3b8'];
+// High-Contrast Chart Palettes (Radar Light & Lab Dark)
+const PULSE_BAR_COLORS = ['#2546F0', '#0D9488', '#334155', '#64748B', '#94A3B8'];
+const STUDIO_BAR_COLORS = ['#BEF264', '#38BDF8', '#818CF8', '#475569', '#64748B'];
 
-// Pulse Cobalt & Acid Lime Chart Palette
-const PULSE_PALETTE = ['#2546F0', '#0D9488', '#111827', '#F43F5E', '#38BDF8', '#D9F99D'];
-const PULSE_LINE_STYLES = [
-  { border: '#2546F0', fillTop: 'rgba(37, 70, 240, 0.14)', pointBg: '#2546F0', dash: [] },
-  { border: '#111827', fillTop: 'rgba(17, 24, 39, 0.05)', pointBg: '#D9F99D', dash: [] },
-  { border: '#0D9488', fillTop: 'rgba(13, 148, 136, 0.08)', pointBg: '#0D9488', dash: [5, 4] },
-  { border: '#F43F5E', fillTop: 'rgba(244, 63, 94, 0.08)', pointBg: '#F43F5E', dash: [3, 3] },
-];
+// Dedicated Chart.js Instance Registry Keyed Strictly by Canvas DOM ID
+const chartInstances = {};
 
 const state = {
   appMode: 'pulse', // 'pulse' | 'studio'
   apiKey: '',
+  provider: 'auto',
+  draftProvider: 'auto',
+  customBaseUrl: '',
   modelName: DEFAULT_MODEL,
 
   telemetry: {
@@ -1062,8 +1080,14 @@ function cacheDom() {
   dom.popoverSearchStatus = document.getElementById('popover-search-status');
   dom.popoverModelHint = document.getElementById('popover-model-hint');
   dom.btnPopoverOpenSettings = document.getElementById('btn-popover-open-settings');
-  dom.btnExportMd = document.getElementById('btn-export-md');
   dom.btnOpenSettings = document.getElementById('btn-open-settings');
+  dom.settingsModalSubtitle = document.getElementById('settings-modal-subtitle');
+  dom.settingsDetectedBadge = document.getElementById('settings-detected-badge');
+  dom.settingsProviderPills = document.getElementById('settings-provider-pills');
+  dom.settingsKeyHelperLink = document.getElementById('settings-key-helper-link');
+  dom.settingsCustomUrlWrap = document.getElementById('settings-custom-url-wrap');
+  dom.inputCustomBaseUrl = document.getElementById('input-custom-base-url');
+  dom.settingsModelChips = document.getElementById('settings-model-chips');
   dom.settingsActiveModelLabel = document.getElementById('settings-active-model-label');
   dom.resultsQuickTabs = document.getElementById('results-quick-tabs');
   dom.quickTabsRadar = document.getElementById('quick-tabs-radar');
@@ -1311,6 +1335,12 @@ async function copyText(text, toastMessage = 'Copied') {
   showToast(toastMessage);
 }
 
+function getActiveByokProviderMeta() {
+  if (!state.apiKey.trim()) return null;
+  const effId = resolveEffectiveProvider(state.provider, state.apiKey);
+  return BYOK_PROVIDERS[effId] || BYOK_PROVIDERS.gemini;
+}
+
 function getRouteBadgeText() {
   if (state.telemetry.isOffline) return 'Demo';
   return state.apiKey.trim().length > 0 ? 'Live · BYOK' : 'Live · Free';
@@ -1319,6 +1349,7 @@ function getRouteBadgeText() {
 function syncTelemetryUi() {
   const isOffline = Boolean(state.telemetry.isOffline);
   const hasKey = state.apiKey.trim().length > 0;
+  const provMeta = getActiveByokProviderMeta();
   const badgeText = getRouteBadgeText();
 
   if (dom.connectionStatusText) {
@@ -1332,7 +1363,7 @@ function syncTelemetryUi() {
     dom.connectionStatusPill.title = isOffline
       ? 'Mode Demo (Offline) — Klik untuk detail koneksi'
       : hasKey
-        ? 'Live · BYOK (API Key Pribadi) — Klik untuk detail telemetri'
+        ? `Live · BYOK (${provMeta?.shortLabel || 'Personal Key'}) — Klik untuk detail telemetri`
         : 'Live · Free Proxy — Klik untuk detail telemetri';
   }
 
@@ -1341,6 +1372,10 @@ function syncTelemetryUi() {
       dom.popoverServerDot.className = 'w-2 h-2 rounded-full bg-amber-400';
       dom.popoverServerText.textContent = 'Mode Demo (Offline)';
       dom.popoverLatencyBadge.textContent = 'Offline';
+    } else if (hasKey) {
+      dom.popoverServerDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+      dom.popoverServerText.textContent = `BYOK Aktif · ${provMeta?.shortLabel || 'Direct'}`;
+      dom.popoverLatencyBadge.textContent = provMeta?.shortLabel || 'BYOK';
     } else if (state.telemetry.checked && state.telemetry.ok && state.telemetry.latencyMs !== null) {
       dom.popoverServerDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
       dom.popoverServerText.textContent = `Server Aktif · ${state.telemetry.latencyMs} ms`;
@@ -1356,7 +1391,7 @@ function syncTelemetryUi() {
     dom.popoverRouteText.textContent = isOffline
       ? 'Demo Offline'
       : hasKey
-        ? 'BYOK · API Key Pribadi'
+        ? `BYOK · ${provMeta?.shortLabel || 'AI'} (${state.modelName})`
         : 'Free Proxy · Tanpa API Key';
   }
 
@@ -1371,7 +1406,9 @@ function syncTelemetryUi() {
   }
 
   if (dom.popoverModelHint) {
-    dom.popoverModelHint.textContent = state.modelName;
+    dom.popoverModelHint.textContent = hasKey
+      ? `${provMeta?.label || 'BYOK'} · ${state.modelName}`
+      : state.modelName;
   }
 }
 
@@ -1459,15 +1496,8 @@ async function runProxyHealthCheck() {
 }
 
 function syncNavbarButtons() {
-  const isPulse = state.appMode === 'pulse';
-
   syncNavModeGlider();
   syncTelemetryUi();
-
-  const activeReport = isPulse ? state.pulse.lastReport : state.studio.lastReport;
-  if (dom.btnExportMd) {
-    dom.btnExportMd.disabled = !activeReport;
-  }
 }
 
 function setAppMode(nextMode, { fromPopState = false, initialLoad = false } = {}) {
@@ -1536,42 +1566,173 @@ function setAppMode(nextMode, { fromPopState = false, initialLoad = false } = {}
       if (!dom.pulseViewResults.classList.contains('hidden')) {
         observeReveals(dom.pulseViewResults);
       }
-      state.pulse.charts.primary?.resize();
-      state.pulse.charts.secondary?.resize();
+      chartInstances['pulse-chart-primary']?.resize();
+      chartInstances['pulse-chart-secondary']?.resize();
     } else {
       if (!dom.viewResults.classList.contains('hidden')) {
         observeReveals(dom.viewResults);
       }
-      state.studio.charts.primary?.resize();
-      state.studio.charts.secondary?.resize();
+      chartInstances['chart-primary']?.resize();
+      chartInstances['chart-secondary']?.resize();
     }
     syncReadingProgress();
   });
 }
 
+function renderSettingsModelChips(models = [], currentModelVal = '') {
+  if (!dom.settingsModelChips) return;
+  const trimmedCurrent = String(currentModelVal || '').trim();
+  dom.settingsModelChips.innerHTML = models
+    .map((m) => {
+      const isActive = m === trimmedCurrent;
+      return `<button
+        type="button"
+        data-model-preset="${escapeHtml(m)}"
+        class="model-preset-btn settings-secondary-btn text-[11px] font-mono px-2.5 py-0.5 rounded-md cursor-pointer ${
+          isActive ? 'is-active' : ''
+        }"
+      >${escapeHtml(m)}</button>`;
+    })
+    .join('');
+}
+
+function syncSettingsModalDraftUi({ forceProviderDefaultModel = false } = {}) {
+  const draftKey = dom.inputApiKey?.value.trim() || '';
+  const detectedId = detectProviderFromApiKey(draftKey);
+  const chosenProvider = BYOK_PROVIDERS[state.draftProvider] ? state.draftProvider : 'auto';
+  const effectiveId =
+    chosenProvider !== 'auto' ? chosenProvider : detectedId || 'gemini';
+  const provSpec = BYOK_PROVIDERS[effectiveId] || BYOK_PROVIDERS.gemini;
+
+  // 1. Dynamic Modal Subtitle (reflects saved state)
+  if (dom.settingsModalSubtitle) {
+    if (state.apiKey.trim()) {
+      const savedEff = resolveEffectiveProvider(state.provider, state.apiKey);
+      const savedLabel = BYOK_PROVIDERS[savedEff]?.label || 'BYOK';
+      dom.settingsModalSubtitle.textContent = `Mode BYOK aktif · ${savedLabel}`;
+    } else {
+      dom.settingsModalSubtitle.textContent =
+        'Server gratis aktif · API Key pribadi bersifat opsional';
+    }
+  }
+
+  // 2. Highlight active Provider pill
+  dom.settingsProviderPills?.querySelectorAll('.provider-pill-btn').forEach((btn) => {
+    const active = btn.dataset.provider === chosenProvider;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-checked', String(active));
+  });
+
+  // 3. Live Detection Badge
+  if (dom.settingsDetectedBadge) {
+    if (draftKey && detectedId && chosenProvider === 'auto') {
+      dom.settingsDetectedBadge.textContent = `✓ Terdeteksi: ${
+        BYOK_PROVIDERS[detectedId]?.shortLabel || detectedId
+      }`;
+      dom.settingsDetectedBadge.classList.remove('hidden');
+    } else if (chosenProvider !== 'auto') {
+      dom.settingsDetectedBadge.textContent = `Dipilih: ${
+        BYOK_PROVIDERS[chosenProvider]?.shortLabel || chosenProvider
+      }`;
+      dom.settingsDetectedBadge.classList.remove('hidden');
+    } else {
+      dom.settingsDetectedBadge.classList.add('hidden');
+    }
+  }
+
+  // 4. Dynamic API Key Helper Link
+  if (dom.settingsKeyHelperLink) {
+    if (chosenProvider === 'auto' && !detectedId) {
+      dom.settingsKeyHelperLink.href = BYOK_PROVIDERS.auto.keyUrl;
+      dom.settingsKeyHelperLink.textContent = BYOK_PROVIDERS.auto.keyLinkLabel;
+    } else {
+      dom.settingsKeyHelperLink.href = provSpec.keyUrl;
+      dom.settingsKeyHelperLink.textContent = provSpec.keyLinkLabel;
+    }
+  }
+
+  // 5. Conditional Custom Base URL Field
+  if (dom.settingsCustomUrlWrap) {
+    dom.settingsCustomUrlWrap.classList.toggle('hidden', chosenProvider !== 'custom');
+  }
+
+  // 6. Auto-align Model Input when switching provider or pasting a foreign-provider key
+  if (dom.inputModelName) {
+    dom.inputModelName.placeholder =
+      !draftKey && chosenProvider === 'auto' ? DEFAULT_MODEL : provSpec.defaultModel;
+
+    if (forceProviderDefaultModel) {
+      dom.inputModelName.value =
+        chosenProvider === 'auto' && !draftKey ? DEFAULT_MODEL : provSpec.defaultModel;
+    } else if (
+      draftKey &&
+      chosenProvider === 'auto' &&
+      detectedId &&
+      !isModelMatchingProvider(dom.inputModelName.value, detectedId)
+    ) {
+      dom.inputModelName.value = provSpec.defaultModel;
+    }
+  }
+
+  // 7. Quick-Select Model Chips matching active/detected provider
+  const chipList =
+    !draftKey && chosenProvider === 'auto'
+      ? [DEFAULT_MODEL, 'gemini-flash-lite-latest', 'gemini-2.5-flash']
+      : provSpec.models;
+  renderSettingsModelChips(chipList, dom.inputModelName?.value || state.modelName);
+}
+
 function loadSettings() {
-  state.apiKey = localStorage.getItem(STORAGE_KEYS.API_KEY) || '';
-  state.modelName = migrateStoredModelId();
+  try {
+    state.apiKey = (localStorage.getItem(STORAGE_KEYS.API_KEY) || '').trim();
+    const storedProv = (localStorage.getItem(STORAGE_KEYS.PROVIDER) || 'auto').toLowerCase().trim();
+    state.provider = BYOK_PROVIDERS[storedProv] ? storedProv : 'auto';
+    state.draftProvider = state.provider;
+    state.customBaseUrl = (localStorage.getItem(STORAGE_KEYS.CUSTOM_BASE_URL) || '').trim();
+    const rawSavedModel = migrateStoredModelId();
+    state.modelName = resolveActiveModel(rawSavedModel, state.provider, state.apiKey);
+  } catch {
+    state.apiKey = '';
+    state.provider = 'auto';
+    state.draftProvider = 'auto';
+    state.customBaseUrl = '';
+    state.modelName = DEFAULT_MODEL;
+  }
   syncSettingsUi();
 }
 
 function syncSettingsUi() {
-  dom.inputApiKey.value = state.apiKey;
-  dom.inputModelName.value = state.modelName;
+  state.draftProvider = state.provider;
+  if (dom.inputApiKey) dom.inputApiKey.value = state.apiKey;
+  if (dom.inputCustomBaseUrl) dom.inputCustomBaseUrl.value = state.customBaseUrl;
+  if (dom.inputModelName) dom.inputModelName.value = state.modelName;
   if (dom.settingsActiveModelLabel) {
     dom.settingsActiveModelLabel.textContent = state.modelName;
   }
+  syncSettingsModalDraftUi();
   syncNavbarButtons();
 }
 
 function openSettingsModal() {
   setStatusPopoverOpen(false);
+  if (dom.inputApiKey) {
+    dom.inputApiKey.type = 'password';
+  }
+  if (dom.btnToggleKeyVisibility) {
+    dom.btnToggleKeyVisibility.textContent = 'Lihat';
+  }
   syncSettingsUi();
   dom.settingsModal.classList.remove('hidden');
-  dom.inputApiKey.focus();
+  dom.inputApiKey?.focus();
 }
 
 function closeSettingsModal() {
+  if (dom.inputApiKey) {
+    dom.inputApiKey.type = 'password';
+  }
+  if (dom.btnToggleKeyVisibility) {
+    dom.btnToggleKeyVisibility.textContent = 'Lihat';
+  }
   dom.settingsModal.classList.add('hidden');
 }
 
@@ -1602,17 +1763,755 @@ function resetToNewQuery(targetMode = state.appMode) {
 }
 
 /* =========================================================
+   Shared Interactive Chart.js v4 Engine (Radar & Lab)
+   ========================================================= */
+const verticalCrosshairPlugin = {
+  id: 'hnfzVerticalCrosshair',
+  afterDatasetsDraw(chart) {
+    if (chart?.config?.type !== 'line') return;
+    const active = chart.tooltip?.getActiveElements?.() || chart.getActiveElements?.() || [];
+    if (!active.length || !chart.chartArea) return;
+    const x = active[0]?.element?.x;
+    if (!Number.isFinite(x)) return;
+    const { top, bottom, left, right } = chart.chartArea;
+    if (x < left - 1 || x > right + 1) return;
+
+    const isDark = chart.options?.plugins?.hnfzMeta?.mode === 'studio';
+    const ctx = chart.ctx;
+    ctx.save();
+    ctx.beginPath();
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = isDark ? 'rgba(190, 242, 100, 0.38)' : 'rgba(37, 70, 240, 0.34)';
+    ctx.moveTo(x, top);
+    ctx.lineTo(x, bottom);
+    ctx.stroke();
+    ctx.restore();
+  },
+};
+
+function destroySingleChartInstance(canvasOrId) {
+  const canvasEl =
+    typeof canvasOrId === 'string' ? document.getElementById(canvasOrId) : canvasOrId;
+  const canvasId = typeof canvasOrId === 'string' ? canvasOrId : canvasEl?.id;
+
+  if (canvasId && chartInstances[canvasId]) {
+    try {
+      chartInstances[canvasId].destroy();
+    } catch {
+      // Ignore already-disposed instance
+    }
+    delete chartInstances[canvasId];
+  }
+  if (canvasEl && window.Chart && typeof window.Chart.getChart === 'function') {
+    const orphan = window.Chart.getChart(canvasEl);
+    if (orphan) {
+      try {
+        orphan.destroy();
+      } catch {
+        // Ignore
+      }
+    }
+  }
+}
+
+function coerceSafeChartNumber(rawVal) {
+  if (typeof rawVal === 'number') {
+    return Number.isFinite(rawVal) ? Number(rawVal.toFixed(2)) : null;
+  }
+  if (rawVal === null || rawVal === undefined) return null;
+  const str = String(rawVal).trim();
+  if (!str) return null;
+
+  const rangeMatch = str.match(/(-?\d+(?:[.,]\d+)?)\s*[-–—]\s*(-?\d+(?:[.,]\d+)?)/);
+  if (rangeMatch && !/^\d{4}-\d{2}/.test(str)) {
+    const a = Number(rangeMatch[1].replace(',', '.'));
+    const b = Number(rangeMatch[2].replace(',', '.'));
+    if (Number.isFinite(a) && Number.isFinite(b)) {
+      return Number(((a + b) / 2).toFixed(2));
+    }
+  }
+
+  let cleaned = str.replace(/[^\d.,+-]/g, '');
+  if (!cleaned) return null;
+  if (/^-?\d+,\d{1,2}$/.test(cleaned)) {
+    cleaned = cleaned.replace(',', '.');
+  } else if (/^-?\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(cleaned)) {
+    cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+  } else {
+    cleaned = cleaned.replace(/,/g, '');
+  }
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? Number(num.toFixed(2)) : null;
+}
+
+function isChronologicalLabels(labels) {
+  if (!Array.isArray(labels) || labels.length < 2) return false;
+  const timePattern =
+    /(?:^(?:19|20)\d{2}$)|(?:\b(?:19|20)\d{2}\b)|(?:^\d{4}[-/]\d{1,2})|(?:^(?:Q[1-4]|Kuartal\s*[1-4]|Tw\s*[1-4]|H[12]|S[12])\b)|(?:\b(?:Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agu|Aug|Sep|Okt|Oct|Nov|Des|Dec)[a-z]*\b)|(?:\b(?:Minggu|Mgg|Bulan|Bln|Tahun|Thn|Hari|Periode|Semester|Awal|Akhir)\s*\d*)/i;
+  const matchCount = labels.filter((l) => timePattern.test(String(l || '').trim())).length;
+  return matchCount >= Math.ceil(labels.length * 0.65);
+}
+
+function areLabelsDuplicate(labelsA, labelsB) {
+  if (!Array.isArray(labelsA) || !Array.isArray(labelsB) || !labelsA.length || !labelsB.length) {
+    return false;
+  }
+  const norm = (s) => String(s || '').toLowerCase().trim();
+  const setB = new Set(labelsB.map(norm));
+  const overlap = labelsA.filter((l) => setB.has(norm(l))).length;
+  return overlap >= Math.ceil(Math.min(labelsA.length, labelsB.length) * 0.75);
+}
+
+function resolveChartUnit(chartSpec, datasets, isHorizontalBar) {
+  const rawUnit = String(chartSpec?.unit || '').trim();
+  if (rawUnit && rawUnit.toLowerCase() !== 'nilai') {
+    return rawUnit;
+  }
+  const combinedHint = [
+    chartSpec?.takeaway_pill,
+    chartSpec?.title,
+    chartSpec?.insight_headline,
+    ...(datasets || []).map((d) => d?.label || ''),
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  if (/%|persen|porsi|margin|pangsa/i.test(combinedHint)) return '%';
+  if (/jt\s*\/\s*bln|juta\s*\/\s*bulan/i.test(combinedHint)) return 'Rp jt/bln';
+  if (/\brp\b.*?\bmiliar\b|\brp\s*m\b/i.test(combinedHint)) return 'Rp M';
+  if (/\brp\b.*?\b(?:juta|jt)\b|\bomzet\b|\bgaji\b/i.test(combinedHint)) return 'Rp jt';
+  if (/\brp\b.*?\b(?:ribu|rb)\b|\bharga\b/i.test(combinedHint)) return 'Rp rb';
+  if (/\d+(?:[.,]\d+)?x\b|lipat|rasio/i.test(combinedHint)) return 'x lipat';
+  if (/bintang|rating/i.test(combinedHint)) return 'bintang';
+  if (/hari/i.test(combinedHint)) return 'hari';
+  if (/indeks|minat|momentum/i.test(combinedHint)) return 'Indeks 0–100';
+  if (/skor/i.test(combinedHint)) return 'Skor 0–100';
+  return isHorizontalBar ? 'Poin / Nilai' : 'Indeks 0–100';
+}
+
+function formatUnitDisplayBadge(unit) {
+  const u = String(unit || '').trim();
+  if (u === '%') return 'Porsi / Persentase (%)';
+  if (u === 'x lipat') return 'Kelipatan (x)';
+  if (u === 'bintang') return 'Rating (1–5 ★)';
+  return u || 'Indeks';
+}
+
+function formatChartNumberLocale(num) {
+  if (!Number.isFinite(num)) return '—';
+  const isInt = Math.abs(num - Math.round(num)) < 0.005;
+  return num.toLocaleString('id-ID', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: isInt ? 0 : 2,
+  });
+}
+
+function formatValueWithUnit(val, unit) {
+  if (!Number.isFinite(val)) return '—';
+  const numStr = formatChartNumberLocale(val);
+  const u = String(unit || '').trim();
+  if (!u || /^nilai|poin/i.test(u)) return numStr;
+  if (u === '%') return `${numStr}%`;
+  if (/^rp\b/i.test(u)) {
+    const suffix = u.replace(/^rp\s*/i, '').trim();
+    return suffix ? `Rp ${numStr} ${suffix}` : `Rp ${numStr}`;
+  }
+  if (/^x\b|lipat/i.test(u)) return `${numStr}x`;
+  if (/bintang/i.test(u)) return `${numStr} ★`;
+  if (/indeks|skor/i.test(u)) return `${numStr}`;
+  return `${numStr} ${u}`;
+}
+
+function formatAxisTickWithUnit(val, unit) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return '';
+  const numStr = formatChartNumberLocale(num);
+  const u = String(unit || '').trim();
+  if (u === '%') return `${numStr}%`;
+  if (/^rp\b/i.test(u)) {
+    const suffix = u.replace(/^rp\s*/i, '').split('/')[0].trim();
+    return suffix ? `Rp ${numStr} ${suffix}` : `Rp ${numStr}`;
+  }
+  if (/^x\b|lipat/i.test(u)) return `${numStr}x`;
+  if (/hari/i.test(u)) return `${numStr} hr`;
+  return numStr;
+}
+
+function wrapLongCategoryAxisLabel(rawLabel) {
+  const clean = String(rawLabel || '').trim();
+  if (clean.length <= 22) return clean;
+
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (words.length <= 1) {
+    return clean.length > 24 ? `${clean.slice(0, 23)}…` : clean;
+  }
+
+  let line1 = words[0];
+  let idx = 1;
+  while (idx < words.length && `${line1} ${words[idx]}`.length <= 21) {
+    line1 = `${line1} ${words[idx]}`;
+    idx += 1;
+  }
+  let line2 = words.slice(idx).join(' ');
+  if (!line2) return line1;
+  if (line2.length > 22) {
+    line2 = `${line2.slice(0, 21).trimEnd()}…`;
+  }
+  return [line1, line2];
+}
+
+function sanitizeChartPayload(rawSpec, { slotKey = 'primary', mode = 'pulse', siblingSpec = null } = {}) {
+  if (!rawSpec || typeof rawSpec !== 'object') return null;
+
+  let fullLabels = Array.isArray(rawSpec.labels)
+    ? rawSpec.labels.map((l) => String(l ?? '').trim()).filter(Boolean)
+    : [];
+
+  const rawDatasets =
+    Array.isArray(rawSpec.datasets) && rawSpec.datasets.length > 0
+      ? rawSpec.datasets
+      : Array.isArray(rawSpec.data)
+        ? [{ label: rawSpec.datasetLabel || 'Nilai', data: rawSpec.data }]
+        : [];
+
+  if (!fullLabels.length || !rawDatasets.length) return null;
+
+  let datasets = rawDatasets
+    .slice(0, 3)
+    .map((ds, idx) => {
+      const rawArr = Array.isArray(ds?.data) ? ds.data : [];
+      const aligned = fullLabels.map((_, i) =>
+        i < rawArr.length ? coerceSafeChartNumber(rawArr[i]) : null
+      );
+      return {
+        label: String(ds?.label || `Seri ${idx + 1}`).trim().slice(0, 28) || `Seri ${idx + 1}`,
+        data: aligned,
+      };
+    })
+    .filter((ds) => ds.data.some((v) => v !== null));
+
+  if (!datasets.length) return null;
+
+  let isHorizontalBar =
+    slotKey === 'secondary' ||
+    rawSpec.chart_type === 'horizontal_bar' ||
+    (rawSpec.type && rawSpec.type !== 'line');
+
+  // Anti-Categorical & Anti-Duplicate Guard on Chart 1:
+  // Never plot non-chronological categories or duplicated Chart 2 labels as a misleading downward slope!
+  if (!isHorizontalBar) {
+    const chrono = isChronologicalLabels(fullLabels);
+    const duplicatedWithSibling =
+      siblingSpec && areLabelsDuplicate(fullLabels, siblingSpec.labels || []);
+    if (!chrono || duplicatedWithSibling) {
+      isHorizontalBar = true;
+    }
+  }
+
+  // Deterministic Baseline Reference Line when Chart 1 has only 1 real chronological series
+  if (!isHorizontalBar && datasets.length === 1) {
+    const validNums = datasets[0].data.filter((v) => typeof v === 'number' && Number.isFinite(v));
+    if (validNums.length >= 2) {
+      const meanVal = Number(
+        (validNums.reduce((acc, n) => acc + n, 0) / validNums.length).toFixed(2)
+      );
+      datasets.push({
+        label: 'Rata-rata Periode',
+        data: fullLabels.map(() => meanVal),
+        isBaselineRef: true,
+      });
+    }
+  }
+
+  // Sort single-series Horizontal Bar charts from HIGHEST to LOWEST so leader vs laggard is instant
+  if (isHorizontalBar && datasets.length === 1 && fullLabels.length >= 2) {
+    const paired = fullLabels.map((lbl, i) => ({
+      label: lbl,
+      val: datasets[0].data[i],
+    }));
+    paired.sort((a, b) => {
+      const va = typeof a.val === 'number' && Number.isFinite(a.val) ? a.val : -Infinity;
+      const vb = typeof b.val === 'number' && Number.isFinite(b.val) ? b.val : -Infinity;
+      return vb - va;
+    });
+    fullLabels = paired.map((p) => p.label);
+    datasets[0].data = paired.map((p) => p.val);
+  }
+
+  const unit = resolveChartUnit(rawSpec, datasets, isHorizontalBar);
+  const axisLabels = isHorizontalBar
+    ? fullLabels.map(wrapLongCategoryAxisLabel)
+    : fullLabels;
+
+  return {
+    isHorizontalBar,
+    chartJsType: isHorizontalBar ? 'bar' : 'line',
+    mode,
+    unit,
+    headline: String(rawSpec.insight_headline || rawSpec.title || 'Visualisasi Data').trim(),
+    caption: String(rawSpec.caption || rawSpec.quickRead || '').trim(),
+    takeawayPill: String(
+      rawSpec.takeaway_pill || (isHorizontalBar ? 'Peringkat Kategori' : 'Tren Waktu')
+    ).trim(),
+    fullLabels,
+    axisLabels,
+    datasets,
+  };
+}
+
+function syncChartUnitAndLegendDom({
+  cardEl,
+  stageEl,
+  pillEl,
+  sanitized,
+  lineMetaList,
+  surfaceHex,
+  getChart,
+}) {
+  if (!stageEl) return;
+
+  // 1. Ensure header row next to takeaway pill exists for unit badge on bar charts
+  const pillRow = pillEl?.parentElement;
+  if (pillRow) {
+    pillRow.classList.add('flex', 'flex-wrap', 'items-center', 'justify-between', 'gap-2');
+    let headerUnitEl = pillRow.querySelector('.chart-header-unit');
+    if (sanitized.isHorizontalBar) {
+      if (!headerUnitEl) {
+        headerUnitEl = document.createElement('span');
+        headerUnitEl.className = 'chart-unit-pill chart-header-unit';
+        pillRow.appendChild(headerUnitEl);
+      }
+      headerUnitEl.textContent = `Satuan: ${formatUnitDisplayBadge(sanitized.unit)}`;
+      headerUnitEl.classList.remove('hidden');
+    } else if (headerUnitEl) {
+      headerUnitEl.classList.add('hidden');
+    }
+  }
+
+  // 2. Manage Interactive Custom Legend Strip right above Chart 1 (Line chart)
+  let legendStrip = cardEl?.querySelector('.chart-custom-legend');
+  if (sanitized.isHorizontalBar) {
+    if (legendStrip) legendStrip.classList.add('hidden');
+    return;
+  }
+
+  if (!legendStrip && cardEl) {
+    legendStrip = document.createElement('div');
+    legendStrip.className = 'chart-custom-legend';
+    cardEl.insertBefore(legendStrip, stageEl);
+  }
+  if (!legendStrip) return;
+
+  legendStrip.classList.remove('hidden');
+  const itemsHtml = lineMetaList
+    .map((meta, idx) => {
+      const swatchSvg = meta.isDashed
+        ? `<svg class="chart-legend-swatch" width="24" height="10" viewBox="0 0 24 10" fill="none" aria-hidden="true">
+            <line x1="1" y1="5" x2="14" y2="5" stroke="${meta.color}" stroke-width="2.4" stroke-dasharray="4 3" stroke-linecap="round" />
+            <circle cx="19" cy="5" r="3" fill="${surfaceHex}" stroke="${meta.color}" stroke-width="2.2" />
+          </svg>`
+        : `<svg class="chart-legend-swatch" width="24" height="10" viewBox="0 0 24 10" fill="none" aria-hidden="true">
+            <line x1="1" y1="5" x2="15" y2="5" stroke="${meta.color}" stroke-width="3" stroke-linecap="round" />
+            <circle cx="19" cy="5" r="3.4" fill="${meta.color}" />
+          </svg>`;
+
+      return `<button
+        type="button"
+        data-ds-index="${idx}"
+        aria-pressed="true"
+        title="Klik untuk tampilkan / sembunyikan garis ${escapeHtml(meta.label)}"
+        class="chart-legend-pill"
+      >${swatchSvg}<span>${escapeHtml(meta.label)}</span></button>`;
+    })
+    .join('');
+
+  legendStrip.innerHTML = `
+    <div class="chart-legend-items">${itemsHtml}</div>
+    <span class="chart-unit-pill">Satuan: ${escapeHtml(formatUnitDisplayBadge(sanitized.unit))}</span>
+  `;
+
+  legendStrip.querySelectorAll('.chart-legend-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const chart = getChart();
+      if (!chart) return;
+      const dsIdx = Number(btn.dataset.dsIndex);
+      if (!Number.isInteger(dsIdx)) return;
+      const currentlyVisible = chart.isDatasetVisible(dsIdx);
+      const nextVisible = !currentlyVisible;
+      chart.setDatasetVisibility(dsIdx, nextVisible);
+      btn.classList.toggle('is-dimmed', !nextVisible);
+      btn.setAttribute('aria-pressed', String(nextVisible));
+      chart.update();
+    });
+  });
+}
+
+function renderInteractiveChart({
+  mode,
+  slotKey,
+  canvasEl,
+  pillEl,
+  titleEl,
+  captionEl,
+  rawSpec,
+  siblingSpec = null,
+}) {
+  if (!canvasEl || !window.Chart) return null;
+
+  // Destroy ONLY this canvas's previous Chart.js instance
+  destroySingleChartInstance(canvasEl);
+
+  const sanitized = sanitizeChartPayload(rawSpec, { slotKey, mode, siblingSpec });
+  if (!sanitized) return null;
+
+  const isPulse = mode === 'pulse';
+  const isHorizontalBar = sanitized.isHorizontalBar;
+  const stageEl = canvasEl.parentElement;
+  const cardEl = canvasEl.closest('.bento-card, .surface-card');
+
+  if (stageEl) {
+    stageEl.classList.add('chart-canvas-stage');
+  }
+  // Immediately reveal chart card so CSS translateY(14px) never offsets Chart.js pointer coordinates
+  if (cardEl) {
+    revealElement(cardEl);
+  }
+
+  if (titleEl) titleEl.textContent = sanitized.headline;
+  if (captionEl) {
+    captionEl.textContent =
+      sanitized.caption ||
+      (isHorizontalBar
+        ? 'Cara baca cepat: arahkan kursor atau ketuk baris kategori untuk melihat angka lengkap.'
+        : 'Cara baca cepat: arahkan kursor atau ketuk titik periode untuk membandingkan kedua garis.');
+  }
+  if (pillEl) {
+    pillEl.textContent = sanitized.takeawayPill;
+    pillEl.classList.toggle('hidden', !sanitized.takeawayPill);
+  }
+
+  const ctx = canvasEl.getContext('2d');
+  const surfaceHex = isPulse ? '#FFFFFF' : '#181A20';
+
+  // High-Contrast Unmistakable Line Styles (Line 1 Solid Primary vs Line 2 Dashed Complementary)
+  const linePalette = isPulse
+    ? [
+        { color: '#2546F0', fillRgba: 'rgba(37, 70, 240, 0.13)', isDashed: false, width: 3.2 },
+        { color: '#F97316', fillRgba: 'transparent', isDashed: true, dash: [7, 5], width: 2.6 },
+        { color: '#0D9488', fillRgba: 'transparent', isDashed: true, dash: [3, 4], width: 2.4 },
+      ]
+    : [
+        { color: '#BEF264', fillRgba: 'rgba(190, 242, 100, 0.15)', isDashed: false, width: 3.2 },
+        { color: '#38BDF8', fillRgba: 'transparent', isDashed: true, dash: [7, 5], width: 2.6 },
+        { color: '#818CF8', fillRgba: 'transparent', isDashed: true, dash: [3, 4], width: 2.4 },
+      ];
+
+  // Anti-Squash Dual-Axis Guard for 2-line charts with >= 10x scale mismatch
+  let useDualAxis = false;
+  if (!isHorizontalBar && sanitized.datasets.length >= 2) {
+    const posMax = (arr) => {
+      const positives = arr.filter((v) => typeof v === 'number' && Number.isFinite(v) && v > 0);
+      return positives.length ? Math.max(...positives) : 0;
+    };
+    const max1 = posMax(sanitized.datasets[0].data);
+    const max2 = posMax(sanitized.datasets[1].data);
+    if (max1 > 0 && max2 > 0 && Math.max(max1, max2) / Math.min(max1, max2) >= 10) {
+      useDualAxis = true;
+    }
+  }
+
+  const lineMetaList = [];
+  const barPalette = isPulse ? PULSE_BAR_COLORS : STUDIO_BAR_COLORS;
+  const isMultiBar = isHorizontalBar && sanitized.datasets.length > 1;
+
+  const chartJsDatasets = sanitized.datasets.map((series, idx) => {
+    if (!isHorizontalBar) {
+      const style = linePalette[idx % linePalette.length];
+      lineMetaList.push({
+        label: series.label,
+        color: style.color,
+        isDashed: style.isDashed,
+      });
+
+      let areaFill = 'transparent';
+      if (idx === 0) {
+        const grad = ctx.createLinearGradient(0, 0, 0, 280);
+        grad.addColorStop(0, style.fillRgba);
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        areaFill = grad;
+      }
+
+      return {
+        label: series.label,
+        data: series.data,
+        yAxisID: useDualAxis && idx === 1 ? 'y1' : 'y',
+        borderColor: style.color,
+        backgroundColor: idx === 0 ? areaFill : 'transparent',
+        borderDash: style.isDashed ? style.dash : [],
+        borderWidth: style.width,
+        fill: idx === 0,
+        tension: 0.32,
+        spanGaps: true,
+        pointStyle: 'circle',
+        pointBackgroundColor: style.isDashed ? surfaceHex : style.color,
+        pointBorderColor: style.isDashed ? style.color : surfaceHex,
+        pointBorderWidth: style.isDashed ? 2.6 : 2,
+        pointHoverBackgroundColor: style.color,
+        pointHoverBorderColor: surfaceHex,
+        pointHoverBorderWidth: 2.2,
+        pointRadius: 5,
+        pointHoverRadius: 8,
+        pointHitRadius: 26,
+        hnfzColor: style.color,
+      };
+    }
+
+    const bgColors = isMultiBar
+      ? barPalette[idx % barPalette.length]
+      : sanitized.axisLabels.map((_, barIdx) => barPalette[barIdx % barPalette.length]);
+
+    return {
+      label: series.label,
+      data: series.data,
+      backgroundColor: bgColors,
+      hoverBackgroundColor: bgColors,
+      borderColor: isPulse ? '#0F172A' : 'rgba(255, 255, 255, 0.14)',
+      borderWidth: isPulse ? 1.4 : 1,
+      borderRadius: 6,
+      borderSkipped: false,
+      maxBarThickness: 30,
+      barPercentage: 0.76,
+      categoryPercentage: 0.84,
+      hnfzColor: Array.isArray(bgColors) ? bgColors : [bgColors],
+    };
+  });
+
+  const indexAxis = isHorizontalBar ? 'y' : 'x';
+  const hitAxis = isHorizontalBar ? 'y' : 'x';
+  const tickMonoFont = isPulse
+    ? "'Space Mono', ui-monospace, monospace"
+    : "'JetBrains Mono', ui-monospace, monospace";
+  const categoryFont = isPulse
+    ? "'Figtree', system-ui, sans-serif"
+    : "'Inter', system-ui, sans-serif";
+  const gridColor = isPulse ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.065)';
+  const axisBorderColor = isPulse ? 'rgba(15, 23, 42, 0.45)' : 'rgba(255, 255, 255, 0.14)';
+  const tickMutedColor = isPulse ? '#475569' : '#94A3B8';
+  const tickPrimaryColor = isPulse ? '#0F172A' : '#E2E8F0';
+
+  const scales = isHorizontalBar
+    ? {
+        x: {
+          beginAtZero: true,
+          grace: '8%',
+          ticks: {
+            color: tickMutedColor,
+            font: { family: tickMonoFont, size: 10.5 },
+            maxTicksLimit: 6,
+            callback: (value) => formatAxisTickWithUnit(value, sanitized.unit),
+          },
+          grid: { color: gridColor },
+          border: { display: false },
+        },
+        y: {
+          ticks: {
+            color: tickPrimaryColor,
+            font: { family: categoryFont, size: 11, weight: isPulse ? '600' : '500' },
+            autoSkip: false,
+            padding: 6,
+          },
+          grid: { display: false },
+          border: { color: axisBorderColor },
+        },
+      }
+    : {
+        x: {
+          ticks: {
+            color: tickPrimaryColor,
+            font: { family: tickMonoFont, size: 11, weight: '600' },
+            maxRotation: 0,
+            minRotation: 0,
+            autoSkip: true,
+            padding: 6,
+          },
+          grid: { display: false },
+          border: { color: axisBorderColor },
+        },
+        y: {
+          position: 'left',
+          grace: '12%',
+          ticks: {
+            color: useDualAxis ? linePalette[0].color : tickMutedColor,
+            font: { family: tickMonoFont, size: 10.5, weight: useDualAxis ? '700' : '400' },
+            maxTicksLimit: 6,
+            callback: (value) => formatAxisTickWithUnit(value, sanitized.unit),
+          },
+          grid: { color: gridColor },
+          border: { display: false },
+        },
+        ...(useDualAxis
+          ? {
+              y1: {
+                position: 'right',
+                grace: '12%',
+                ticks: {
+                  color: linePalette[1].color,
+                  font: { family: tickMonoFont, size: 10.5, weight: '700' },
+                  maxTicksLimit: 6,
+                  callback: (value) => formatAxisTickWithUnit(value, sanitized.unit),
+                },
+                grid: { drawOnChartArea: false },
+                border: { display: false },
+              },
+            }
+          : {}),
+      };
+
+  const options = {
+    responsive: true,
+    maintainAspectRatio: false,
+    indexAxis,
+    events: ['mousemove', 'mouseout', 'click', 'touchstart', 'touchmove'],
+    interaction: {
+      mode: 'index',
+      axis: hitAxis,
+      intersect: false,
+    },
+    hover: {
+      mode: 'index',
+      axis: hitAxis,
+      intersect: false,
+    },
+    layout: {
+      padding: { top: 10, right: 18, bottom: 8, left: 10 },
+    },
+    plugins: {
+      hnfzMeta: { mode },
+      legend: {
+        display: false,
+      },
+      tooltip: {
+        enabled: true,
+        mode: 'index',
+        axis: hitAxis,
+        intersect: false,
+        position: 'nearest',
+        backgroundColor: isPulse ? '#0F172A' : '#0B1120',
+        titleColor: isPulse ? '#D9F99D' : '#BEF264',
+        bodyColor: '#F8FAFC',
+        footerColor: isPulse ? '#BAE6FD' : '#7DD3FC',
+        borderColor: isPulse ? '#1E293B' : '#334155',
+        borderWidth: isPulse ? 1.5 : 1,
+        padding: 12,
+        cornerRadius: 10,
+        usePointStyle: true,
+        boxWidth: 9,
+        boxHeight: 9,
+        boxPadding: 6,
+        titleFont: {
+          family: isPulse ? "'Outfit', 'Figtree', sans-serif" : "'Inter', sans-serif",
+          size: 12.5,
+          weight: '700',
+        },
+        bodyFont: {
+          family: tickMonoFont,
+          size: 11.5,
+          weight: '600',
+        },
+        footerFont: {
+          family: tickMonoFont,
+          size: 11,
+          weight: '700',
+        },
+        footerMarginTop: 7,
+        callbacks: {
+          title(items) {
+            if (!items?.length) return '';
+            const idx = items[0].dataIndex;
+            return sanitized.fullLabels[idx] || String(items[0].label || '');
+          },
+          labelColor(context) {
+            const ds = context.dataset;
+            const resolvedColor = Array.isArray(ds.hnfzColor)
+              ? ds.hnfzColor[context.dataIndex % ds.hnfzColor.length]
+              : ds.hnfzColor || ds.borderColor || '#2546F0';
+            return {
+              borderColor: resolvedColor,
+              backgroundColor: resolvedColor,
+              borderWidth: 2,
+              borderRadius: 4,
+            };
+          },
+          label(context) {
+            const seriesName = context.dataset?.label || 'Nilai';
+            const rawVal = isHorizontalBar ? context.parsed?.x : context.parsed?.y;
+            return ` ${seriesName}: ${formatValueWithUnit(rawVal, sanitized.unit)}`;
+          },
+          afterBody(items) {
+            if (isHorizontalBar || useDualAxis || !items || items.length < 2) return [];
+            const v0 = items[0]?.parsed?.y;
+            const v1 = items[1]?.parsed?.y;
+            if (!Number.isFinite(v0) || !Number.isFinite(v1)) return [];
+
+            const diff = v0 - v1;
+            const absDiff = Math.abs(diff);
+            const sign = diff > 0 ? '+' : diff < 0 ? '-' : '';
+            const formattedAbs = formatValueWithUnit(absDiff, sanitized.unit);
+            const signedDiff =
+              /^rp\s/i.test(formattedAbs) && sign
+                ? formattedAbs.replace(/^Rp\s+/i, `${sign}Rp `)
+                : `${sign}${formattedAbs}`;
+
+            const minVal = Math.min(v0, v1);
+            const maxVal = Math.max(v0, v1);
+            let ratioPart = '';
+            if (minVal > 0 && maxVal / minVal >= 1.2) {
+              ratioPart = ` (${(maxVal / minVal).toFixed(1)}x lebih tinggi)`;
+            }
+            return [`Selisih: ${signedDiff}${ratioPart}`];
+          },
+        },
+      },
+    },
+    scales,
+  };
+
+  const chart = new window.Chart(ctx, {
+    type: sanitized.chartJsType,
+    data: {
+      labels: sanitized.axisLabels,
+      datasets: chartJsDatasets,
+    },
+    options,
+    plugins: isHorizontalBar ? [] : [verticalCrosshairPlugin],
+  });
+
+  if (canvasEl.id) {
+    chartInstances[canvasEl.id] = chart;
+  }
+
+  syncChartUnitAndLegendDom({
+    cardEl,
+    stageEl,
+    pillEl,
+    sanitized,
+    lineMetaList,
+    surfaceHex,
+    getChart: () => (canvasEl.id ? chartInstances[canvasEl.id] : chart),
+  });
+
+  return chart;
+}
+
+/* =========================================================
    MODE 1: PULSE CONTROLLER
    ========================================================= */
 function destroyPulseCharts() {
-  if (state.pulse.charts.primary) {
-    state.pulse.charts.primary.destroy();
-    state.pulse.charts.primary = null;
-  }
-  if (state.pulse.charts.secondary) {
-    state.pulse.charts.secondary.destroy();
-    state.pulse.charts.secondary = null;
-  }
+  destroySingleChartInstance('pulse-chart-primary');
+  destroySingleChartInstance('pulse-chart-secondary');
+  state.pulse.charts.primary = null;
+  state.pulse.charts.secondary = null;
 }
 
 function shuffleIndices(indices) {
@@ -2303,6 +3202,13 @@ function renderPulseScorecard(scorecard = {}) {
     .join('');
 }
 
+function getKpiValueSizeClass(rawVal) {
+  const len = String(rawVal || '').trim().length;
+  if (len <= 9) return 'kpi-val--lg';
+  if (len <= 15) return 'kpi-val--md';
+  return 'kpi-val--sm';
+}
+
 function renderPulseStrategistSection(strategist) {
   state.pulse.agentPayloads[PULSE_AGENT_IDS.STRATEGIST] = strategist;
   dom.pulseJson2.textContent = JSON.stringify(strategist, null, 2);
@@ -2333,20 +3239,23 @@ function renderPulseStrategistSection(strategist) {
     .map((stat, idx) => {
       const chip = trendChip[stat.trend] || trendChip.neutral;
       const delayMs = idx * 65;
+      const sizeCls = getKpiValueSizeClass(stat.value);
       return `
-      <div data-scroll-reveal style="--reveal-delay: ${delayMs}ms" class="scroll-reveal bento-card rounded-2xl p-4 ${
+      <div data-scroll-reveal style="--reveal-delay: ${delayMs}ms" class="scroll-reveal bento-card kpi-card-box rounded-2xl ${
         tileAccents[idx % tileAccents.length]
-      } flex flex-col justify-between gap-2">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-[#4B5563] truncate">${escapeHtml(stat.label)}</span>
-          <span class="px-2 py-0.5 rounded-full font-mono text-[10px] font-bold border shrink-0 ${chip.cls}">${
-            chip.label
-          }</span>
+      }">
+        <div class="kpi-card-header">
+          <span class="kpi-card-label text-xs font-semibold text-[#4B5563]">${escapeHtml(
+            stat.label
+          )}</span>
+          <span class="px-2 py-0.5 rounded-full font-mono text-[10px] font-bold border shrink-0 ${
+            chip.cls
+          }">${chip.label}</span>
         </div>
-        <p class="pulse-metric-value text-xl sm:text-2xl font-bold text-[#111827] tabular-nums truncate">${escapeHtml(
+        <p class="pulse-metric-value kpi-metric-val ${sizeCls} font-bold text-[#111827]">${escapeHtml(
           stat.value
         )}</p>
-        <p class="text-[11px] text-[#4B5563] leading-snug">
+        <p class="text-[11px] text-[#4B5563] leading-snug m-0">
           <strong class="font-semibold text-[#111827]">Artinya:</strong> ${escapeHtml(stat.artinya)}
         </p>
       </div>`;
@@ -2408,148 +3317,6 @@ function renderPulseStrategistSection(strategist) {
   scheduleReadingProgressSync();
 }
 
-function renderPulseChartPayload(slotKey, canvasEl, pillEl, titleEl, captionEl, chartSpec) {
-  if (!chartSpec || !window.Chart) return;
-
-  const isHorizontalBar =
-    chartSpec.chart_type === 'horizontal_bar' ||
-    (chartSpec.type && chartSpec.type !== 'line');
-  const chartJsType = isHorizontalBar ? 'bar' : 'line';
-
-  titleEl.textContent = chartSpec.insight_headline || chartSpec.title || 'Grafik Pasar';
-  captionEl.textContent = chartSpec.caption || chartSpec.quickRead || '';
-  if (pillEl) {
-    const pillText = chartSpec.takeaway_pill || (isHorizontalBar ? 'Perbandingan' : 'Tren Waktu');
-    pillEl.textContent = pillText;
-    pillEl.classList.toggle('hidden', !pillText);
-  }
-
-  const labels = chartSpec.labels || [];
-  const rawSeries =
-    Array.isArray(chartSpec.datasets) && chartSpec.datasets.length > 0
-      ? chartSpec.datasets
-      : [{ label: chartSpec.datasetLabel || 'Nilai', data: chartSpec.data || [] }];
-
-  const ctx = canvasEl.getContext('2d');
-  const isMultiSeries = rawSeries.length > 1;
-
-  const datasets = rawSeries.map((series, idx) => {
-    const values = series.data || [];
-
-    if (!isHorizontalBar) {
-      const style = PULSE_LINE_STYLES[idx % PULSE_LINE_STYLES.length];
-      let bg = 'transparent';
-      if (idx === 0) {
-        const grad = ctx.createLinearGradient(0, 0, 0, 260);
-        grad.addColorStop(0, style.fillTop);
-        grad.addColorStop(1, 'rgba(37, 70, 240, 0.0)');
-        bg = grad;
-      }
-
-      return {
-        label: series.label || `Seri ${idx + 1}`,
-        data: values,
-        borderColor: style.border,
-        backgroundColor: bg,
-        borderDash: style.dash,
-        pointBackgroundColor: style.pointBg,
-        pointBorderColor: idx === 1 ? '#111827' : '#FFFFFF',
-        pointBorderWidth: 2,
-        pointStyle: idx === 1 ? 'rectRounded' : 'circle',
-        pointRadius: 4.5,
-        pointHoverRadius: 6.5,
-        borderWidth: 2.5,
-        fill: idx === 0,
-        tension: 0.34,
-      };
-    }
-
-    const barColor = isMultiSeries
-      ? PULSE_PALETTE[idx % PULSE_PALETTE.length]
-      : labels.map((_, i) => PULSE_PALETTE[i % PULSE_PALETTE.length]);
-
-    return {
-      label: series.label || `Seri ${idx + 1}`,
-      data: values,
-      backgroundColor: barColor,
-      borderColor: '#111827',
-      borderWidth: 1.5,
-      borderRadius: 6,
-      maxBarThickness: 32,
-    };
-  });
-
-  const options = {
-    responsive: true,
-    maintainAspectRatio: false,
-    indexAxis: isHorizontalBar ? 'y' : 'x',
-    interaction: { mode: 'index', intersect: false },
-    plugins: {
-      legend: {
-        display: isMultiSeries,
-        position: 'top',
-        align: 'start',
-        labels: {
-          color: '#111827',
-          usePointStyle: !isHorizontalBar,
-          pointStyleWidth: 10,
-          font: { family: 'Figtree, sans-serif', size: 12, weight: '600' },
-          boxWidth: 11,
-          padding: 12,
-        },
-      },
-      tooltip: {
-        mode: 'index',
-        intersect: false,
-        backgroundColor: '#111827',
-        titleColor: '#D9F99D',
-        bodyColor: '#F4F7FB',
-        borderColor: '#111827',
-        borderWidth: 1,
-        padding: 11,
-        cornerRadius: 8,
-        titleFont: { family: 'Outfit, sans-serif', size: 12, weight: '700' },
-        bodyFont: { family: 'Space Mono, monospace', size: 11 },
-      },
-    },
-    scales: isHorizontalBar
-      ? {
-          x: {
-            ticks: { color: '#4B5563', font: { family: 'Space Mono, monospace', size: 11 } },
-            grid: { color: 'rgba(17, 24, 39, 0.08)' },
-            border: { display: false },
-          },
-          y: {
-            ticks: {
-              color: '#111827',
-              font: { family: 'Figtree, sans-serif', size: 11, weight: '600' },
-              autoSkip: false,
-            },
-            grid: { display: false },
-            border: { color: '#111827' },
-          },
-        }
-      : {
-          x: {
-            ticks: { color: '#4B5563', font: { family: 'Space Mono, monospace', size: 11 } },
-            grid: { display: false },
-            border: { color: '#111827' },
-          },
-          y: {
-            ticks: { color: '#4B5563', font: { family: 'Space Mono, monospace', size: 11 } },
-            grid: { color: 'rgba(17, 24, 39, 0.08)' },
-            border: { display: false },
-          },
-        },
-  };
-
-  state.pulse.charts[slotKey] = new window.Chart(ctx, {
-    type: chartJsType,
-    data: { labels, datasets },
-    options,
-  });
-}
-
 function renderPulseStorySection(storyteller) {
   state.pulse.agentPayloads[PULSE_AGENT_IDS.STORYTELLER] = storyteller;
   dom.pulseJson3.textContent = JSON.stringify(storyteller, null, 2);
@@ -2559,26 +3326,31 @@ function renderPulseStorySection(storyteller) {
   destroyPulseCharts();
 
   const [c1, c2] = storyteller.charts || [];
-  renderPulseChartPayload(
-    'primary',
-    dom.pulseChartPrimaryCanvas,
-    dom.pulseChartPrimaryPill,
-    dom.pulseChartPrimaryTitle,
-    dom.pulseChartPrimaryCaption,
-    c1
-  );
-  renderPulseChartPayload(
-    'secondary',
-    dom.pulseChartSecondaryCanvas,
-    dom.pulseChartSecondaryPill,
-    dom.pulseChartSecondaryTitle,
-    dom.pulseChartSecondaryCaption,
-    c2
-  );
+  state.pulse.charts.primary = renderInteractiveChart({
+    mode: 'pulse',
+    slotKey: 'primary',
+    canvasEl: dom.pulseChartPrimaryCanvas,
+    pillEl: dom.pulseChartPrimaryPill,
+    titleEl: dom.pulseChartPrimaryTitle,
+    captionEl: dom.pulseChartPrimaryCaption,
+    rawSpec: c1,
+    siblingSpec: c2,
+  });
+  state.pulse.charts.secondary = renderInteractiveChart({
+    mode: 'pulse',
+    slotKey: 'secondary',
+    canvasEl: dom.pulseChartSecondaryCanvas,
+    pillEl: dom.pulseChartSecondaryPill,
+    titleEl: dom.pulseChartSecondaryTitle,
+    captionEl: dom.pulseChartSecondaryCaption,
+    rawSpec: c2,
+    siblingSpec: c1,
+  });
   scheduleReadingProgressSync();
 }
 
 async function handlePulseLaunch(overrideQuestion = null) {
+  if (window.__HNFZ_UNAUTHORIZED_HOST__) return;
   const question = (
     typeof overrideQuestion === 'string' ? overrideQuestion : dom.pulseQuestionInput.value
   ).trim();
@@ -2616,6 +3388,8 @@ async function handlePulseLaunch(overrideQuestion = null) {
       {
         question,
         apiKey: state.apiKey,
+        provider: state.provider,
+        customBaseUrl: state.customBaseUrl,
         modelName: state.modelName,
         signal: controller.signal,
       },
@@ -2725,141 +3499,6 @@ async function handlePulseLaunch(overrideQuestion = null) {
       dom.pulseLaunchLabel.textContent = 'Cek Radar →';
     }
   }
-}
-
-function buildPulseMarkdownReport() {
-  if (!state.pulse.lastReport) return null;
-  const { question, scout, strategist, webSources, routingMode, modelName, completedAt } =
-    state.pulse.lastReport;
-
-  const statsLines = (strategist.heroStats || [])
-    .map((s) => `| ${s.label} | ${s.value} | ${s.trend.toUpperCase()} | ${s.artinya} |`)
-    .join('\n');
-
-  const oppLines = (strategist.opportunities || [])
-    .map((o, i) => `${i + 1}. **${o.title}** — ${o.detail} *(Kenapa ngaruh: ${o.whyItMatters})*`)
-    .join('\n');
-
-  const chalLines = (strategist.challenges || [])
-    .map((c, i) => `${i + 1}. **${c.title}** — ${c.detail} *(Kenapa ngaruh: ${c.whyItMatters})*`)
-    .join('\n');
-
-  const segLines = (scout.segments || [])
-    .map((s) => `| ${s.segment} | ${s.priceRange} | ${s.targetBuyer} | ${s.trend} | ${s.sharePct}% |`)
-    .join('\n');
-
-  const sc = strategist.scorecard || {};
-  const scoreLines = [
-    `| Momentum Tren | ${sc.momentum?.score ?? '—'}/100 | ${sc.momentum?.status || '—'} |`,
-    `| Tingkat Persaingan | ${sc.competition?.score ?? '—'}/100 | ${sc.competition?.status || '—'} |`,
-    `| Potensi Margin | ${sc.margin?.score ?? '—'}/100 | ${sc.margin?.status || '—'} |`,
-    `| Ketahanan Tren | ${sc.longevity?.score ?? '—'}/100 | ${sc.longevity?.status || '—'} |`,
-  ].join('\n');
-
-  const playbookLines = (strategist.playbook || [])
-    .map((p, i) => `${i + 1}. **[${p.target}] ${p.stepTitle}** — ${p.action}`)
-    .join('\n');
-
-  const verifiedSites = getSanitizedRadarWebSources(webSources || scout?.webSources);
-  let sourcesSectionLines = [];
-
-  if (verifiedSites.length > 0) {
-    const validIds = new Set(verifiedSites.map((ws) => ws.id));
-    const metricMap = new Map();
-    verifiedSites.forEach((ws) => metricMap.set(ws.id, []));
-
-    (strategist.sources || []).forEach((src, idx) => {
-      const normId = normalizeSourceId(src?.source_id || src?.sourceId || src?.id);
-      const targetId = validIds.has(normId)
-        ? normId
-        : verifiedSites[idx % verifiedSites.length]?.id;
-      if (targetId && metricMap.has(targetId)) {
-        const pair = [src.metric_label, src.metric_value].filter(Boolean).join(' · ');
-        if (pair) metricMap.get(targetId).push(pair);
-      }
-    });
-
-    const mdWebLinks = verifiedSites
-      .map((ws) => {
-        const mappedList = metricMap.get(ws.id) || [];
-        const dataTag =
-          mappedList.length > 0 ? mappedList.join('; ') : 'Konteks riset pasar terkait';
-        const safeMdTitle = ws.title.replace(/\[/g, '(').replace(/\]/g, ')');
-        const safeMdUrl = ws.url.replace(/\(/g, '%28').replace(/\)/g, '%29');
-        return `- **[${safeMdTitle} (${ws.domain})](${safeMdUrl})** — *Data terkait: ${dataTag}*`;
-      })
-      .join('\n');
-
-    sourcesSectionLines = [
-      `## Sumber Web Live Terverifikasi`,
-      ``,
-      mdWebLinks,
-    ];
-  } else {
-    const sourceLines = (strategist.sources || [])
-      .map(
-        (src) =>
-          `| ${src.metric_label} | ${src.metric_value} | ${src.basis_type} | ${src.source_detail} |`
-      )
-      .join('\n');
-    sourcesSectionLines = [
-      `## Sumber & Basis Data`,
-      ``,
-      `| Acuan Metrik | Nilai | Basis | Keterangan |`,
-      `| :--- | :--- | :--- | :--- |`,
-      sourceLines ||
-        `| Ringkasan Kategori | — | Benchmark Pasar | Disintesis dari struktur harga pasar |`,
-    ];
-  }
-
-  return [
-    `# Hnfz Analyst (Radar) — Ringkasan Pasar`,
-    ``,
-    `- **Topik Radar**: ${question}`,
-    `- **Status Pasar**: ${strategist.marketStatusBadge}`,
-    ...(verifiedSites.length > 0
-      ? [`- **Basis Pencarian**: Live Web (${verifiedSites.length} situs terverifikasi)`]
-      : []),
-    `- **Mesin AI**: ${routingMode} (${modelName})`,
-    `- **Waktu Dibuat**: ${completedAt}`,
-    ``,
-    `## TL;DR Verdict`,
-    ``,
-    strategist.tldrVerdict,
-    ``,
-    `## Skor Pasar (0–100)`,
-    ``,
-    `| Dimensi | Skor | Status |`,
-    `| :--- | :--- | :--- |`,
-    scoreLines,
-    ``,
-    `## Metrik Utama Radar`,
-    ``,
-    `| Metrik | Nilai | Tren | Artinya |`,
-    `| :--- | :--- | :--- | :--- |`,
-    statsLines,
-    ``,
-    `## Peluang Utama`,
-    ``,
-    oppLines,
-    ``,
-    `## Risiko & Tantangan`,
-    ``,
-    chalLines,
-    ``,
-    `## Playbook Eksekusi Taktis`,
-    ``,
-    playbookLines,
-    ``,
-    `## Peta Segmen & Rentang Harga`,
-    ``,
-    `| Segmen | Rentang Harga | Target Pembeli | Tren | Porsi |`,
-    `| :--- | :--- | :--- | :--- | :--- |`,
-    segLines,
-    ``,
-    ...sourcesSectionLines,
-    ``,
-  ].join('\n');
 }
 
 /* =========================================================
@@ -3670,18 +4309,21 @@ function renderStrategistSection(strategist) {
     .map((kpi, idx) => {
       const t = trendBadge[kpi.trend] || trendBadge.neutral;
       const delayMs = idx * 60;
+      const sizeCls = getKpiValueSizeClass(kpi.value);
       return `
-      <div data-scroll-reveal style="--reveal-delay: ${delayMs}ms" class="scroll-reveal surface-card rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-2">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-medium text-zinc-300 truncate">${escapeHtml(kpi.label)}</span>
-          <span class="px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold border shrink-0 ${t.cls}">${t.label}</span>
+      <div data-scroll-reveal style="--reveal-delay: ${delayMs}ms" class="scroll-reveal surface-card kpi-card-box rounded-xl">
+        <div class="kpi-card-header">
+          <span class="kpi-card-label text-xs font-medium text-zinc-300">${escapeHtml(
+            kpi.label
+          )}</span>
+          <span class="px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold border shrink-0 ${
+            t.cls
+          }">${t.label}</span>
         </div>
-        <p class="text-xl sm:text-2xl font-semibold text-zinc-50 tracking-tight truncate tabular-nums" title="${escapeHtml(
-          kpi.value
-        )}">${escapeHtml(kpi.value)}</p>
+        <p class="kpi-metric-val ${sizeCls} font-semibold text-zinc-50">${escapeHtml(kpi.value)}</p>
         ${
           kpi.artinya
-            ? `<p class="text-[11px] text-zinc-400 leading-snug"><strong class="text-zinc-200 font-medium">Artinya:</strong> ${escapeHtml(
+            ? `<p class="text-[11px] text-zinc-400 leading-snug m-0"><strong class="text-zinc-200 font-medium">Artinya:</strong> ${escapeHtml(
                 kpi.artinya
               )}</p>`
             : ''
@@ -3751,148 +4393,10 @@ function renderStrategistSection(strategist) {
 }
 
 function destroyStudioCharts() {
-  if (state.studio.charts.primary) {
-    state.studio.charts.primary.destroy();
-    state.studio.charts.primary = null;
-  }
-  if (state.studio.charts.secondary) {
-    state.studio.charts.secondary.destroy();
-    state.studio.charts.secondary = null;
-  }
-}
-
-function renderStudioChartPayload(slotKey, canvasEl, pillEl, titleEl, subtitleEl, chartSpec) {
-  if (!chartSpec || !window.Chart) return;
-
-  const isHorizontalBar =
-    chartSpec.chart_type === 'horizontal_bar' ||
-    (chartSpec.type && chartSpec.type !== 'line');
-  const chartJsType = isHorizontalBar ? 'bar' : 'line';
-  const rawSeries =
-    Array.isArray(chartSpec.datasets) && chartSpec.datasets.length > 0
-      ? chartSpec.datasets
-      : [{ label: chartSpec.datasetLabel || 'Nilai', data: chartSpec.data || [] }];
-
-  titleEl.textContent = chartSpec.insight_headline || chartSpec.title || 'Grafik Data';
-  subtitleEl.textContent =
-    chartSpec.caption || `${rawSeries.map((s) => s.label).join(' vs ')}`;
-  if (pillEl) {
-    const pillText = chartSpec.takeaway_pill || (isHorizontalBar ? 'Perbandingan' : 'Tren Waktu');
-    pillEl.textContent = pillText;
-    pillEl.classList.toggle('hidden', !pillText);
-  }
-
-  const labels = chartSpec.labels || [];
-  const ctx = canvasEl.getContext('2d');
-  const isMulti = rawSeries.length > 1;
-
-  const datasets = rawSeries.map((series, idx) => {
-    const values = series.data || [];
-    const color = STUDIO_PALETTE[idx % STUDIO_PALETTE.length];
-
-    if (!isHorizontalBar) {
-      let bg = 'transparent';
-      if (idx === 0) {
-        const gradient = ctx.createLinearGradient(0, 0, 0, 280);
-        gradient.addColorStop(0, 'rgba(99, 102, 241, 0.28)');
-        gradient.addColorStop(1, 'rgba(99, 102, 241, 0.0)');
-        bg = gradient;
-      }
-      return {
-        label: series.label || `Seri ${idx + 1}`,
-        data: values,
-        borderColor: color,
-        backgroundColor: bg,
-        pointBackgroundColor: STUDIO_PALETTE[(idx + 1) % STUDIO_PALETTE.length],
-        pointBorderColor: '#181a20',
-        pointBorderWidth: 2,
-        pointRadius: 4,
-        pointHoverRadius: 6,
-        borderWidth: 2.5,
-        fill: idx === 0,
-        tension: 0.35,
-      };
-    }
-
-    return {
-      label: series.label || `Seri ${idx + 1}`,
-      data: values,
-      backgroundColor: isMulti
-        ? color
-        : labels.map((_, i) => STUDIO_PALETTE[i % STUDIO_PALETTE.length]),
-      borderWidth: 0,
-      borderRadius: 6,
-      maxBarThickness: 32,
-    };
-  });
-
-  const options = {
-    responsive: true,
-    maintainAspectRatio: false,
-    indexAxis: isHorizontalBar ? 'y' : 'x',
-    interaction: { mode: 'index', intersect: false },
-    plugins: {
-      legend: {
-        display: isMulti,
-        position: 'top',
-        align: 'start',
-        labels: {
-          color: '#a1a1aa',
-          font: { family: 'Inter, sans-serif', size: 11 },
-          boxWidth: 10,
-          padding: 12,
-        },
-      },
-      tooltip: {
-        mode: 'index',
-        intersect: false,
-        backgroundColor: '#1f222b',
-        titleColor: '#fafafa',
-        bodyColor: '#d4d4d8',
-        borderColor: 'rgba(255, 255, 255, 0.14)',
-        borderWidth: 1,
-        padding: 10,
-        cornerRadius: 8,
-        titleFont: { family: 'Inter, sans-serif', size: 12, weight: '600' },
-        bodyFont: { family: 'JetBrains Mono, monospace', size: 11 },
-      },
-    },
-    scales: isHorizontalBar
-      ? {
-          x: {
-            ticks: { color: '#71717a', font: { family: 'JetBrains Mono, monospace', size: 11 } },
-            grid: { color: 'rgba(255, 255, 255, 0.06)' },
-            border: { display: false },
-          },
-          y: {
-            ticks: {
-              color: '#e4e4e7',
-              font: { family: 'Inter, sans-serif', size: 11, weight: '500' },
-              autoSkip: false,
-            },
-            grid: { display: false },
-            border: { color: 'rgba(255, 255, 255, 0.1)' },
-          },
-        }
-      : {
-          x: {
-            ticks: { color: '#71717a', font: { family: 'Inter, sans-serif', size: 11 } },
-            grid: { display: false },
-            border: { color: 'rgba(255, 255, 255, 0.08)' },
-          },
-          y: {
-            ticks: { color: '#71717a', font: { family: 'JetBrains Mono, monospace', size: 11 } },
-            grid: { color: 'rgba(255, 255, 255, 0.06)' },
-            border: { display: false },
-          },
-        },
-  };
-
-  state.studio.charts[slotKey] = new window.Chart(ctx, {
-    type: chartJsType,
-    data: { labels, datasets },
-    options,
-  });
+  destroySingleChartInstance('chart-primary');
+  destroySingleChartInstance('chart-secondary');
+  state.studio.charts.primary = null;
+  state.studio.charts.secondary = null;
 }
 
 function renderVisualizerSection(visualizer) {
@@ -3904,162 +4408,27 @@ function renderVisualizerSection(visualizer) {
   destroyStudioCharts();
 
   const [chart1, chart2] = visualizer.charts || [];
-  renderStudioChartPayload(
-    'primary',
-    dom.chartPrimaryCanvas,
-    dom.chartPrimaryPill,
-    dom.chartPrimaryTitle,
-    dom.chartPrimarySubtitle,
-    chart1
-  );
-  renderStudioChartPayload(
-    'secondary',
-    dom.chartSecondaryCanvas,
-    dom.chartSecondaryPill,
-    dom.chartSecondaryTitle,
-    dom.chartSecondarySubtitle,
-    chart2
-  );
+  state.studio.charts.primary = renderInteractiveChart({
+    mode: 'studio',
+    slotKey: 'primary',
+    canvasEl: dom.chartPrimaryCanvas,
+    pillEl: dom.chartPrimaryPill,
+    titleEl: dom.chartPrimaryTitle,
+    captionEl: dom.chartPrimarySubtitle,
+    rawSpec: chart1,
+    siblingSpec: chart2,
+  });
+  state.studio.charts.secondary = renderInteractiveChart({
+    mode: 'studio',
+    slotKey: 'secondary',
+    canvasEl: dom.chartSecondaryCanvas,
+    pillEl: dom.chartSecondaryPill,
+    titleEl: dom.chartSecondaryTitle,
+    captionEl: dom.chartSecondarySubtitle,
+    rawSpec: chart2,
+    siblingSpec: chart1,
+  });
   scheduleReadingProgressSync();
-}
-
-function buildStudioMarkdownReport() {
-  if (!state.studio.lastReport || !state.studio.dataset) return null;
-
-  const { architect, strategist, goal, routingMode, modelName, completedAt } =
-    state.studio.lastReport;
-  const { filename, rows, headers, profile } = state.studio.dataset;
-
-  const kpiLines = (strategist.keyMetrics || [])
-    .map((m) => `| ${m.label} | ${m.value} | ${m.trend.toUpperCase()} |`)
-    .join('\n');
-
-  const insightLines = (strategist.insights || [])
-    .map((ins, i) => {
-      const impactText = ins.impact === 'High' ? 'Dampak Tinggi' : 'Dampak Sedang';
-      return `${i + 1}. **[${impactText}] ${ins.title}** — ${ins.detail}`;
-    })
-    .join('\n');
-
-  const breakdownLines = (strategist.breakdown_table || [])
-    .map((r) => `| ${r.item} | ${r.metric_value} | ${r.status} | ${r.note} |`)
-    .join('\n');
-
-  const actionItems =
-    Array.isArray(strategist.prioritized_actions) && strategist.prioritized_actions.length
-      ? strategist.prioritized_actions
-      : strategist.recommendations || [];
-  const actionLines = actionItems
-    .map((act, i) => `${i + 1}. **[${act.priority || `PRIORITAS ${i + 1}`}] ${act.title}** — ${act.action}`)
-    .join('\n');
-
-  const sourceLines = (strategist.sources || [])
-    .map((src) => `| ${src.metric_label} | ${src.metric_value} | ${src.basis_type} | ${src.source_detail} |`)
-    .join('\n');
-
-  const auditNoteLines = (architect.auditNotes || []).map((n) => `- ${n}`).join('\n');
-
-  const profileLines = (profile || [])
-    .map(
-      (c) =>
-        `| \`${c.name}\` | ${c.type} | ${c.completeness}% | ${c.uniqueCount} | ${c.rangeOrSample} |`
-    )
-    .join('\n');
-
-  return [
-    `# Hnfz Analyst (Lab) — Laporan Bedah Data`,
-    ``,
-    `- **Sumber Data**: \`${filename}\` (${rows.length} baris, ${headers.length} kolom)`,
-    `- **Tujuan Analisis**: ${goal}`,
-    `- **Mesin AI**: ${routingMode} (${modelName})`,
-    `- **Waktu Dibuat**: ${completedAt}`,
-    ``,
-    `## Ringkasan Eksekutif`,
-    ``,
-    strategist.executiveSummary,
-    ``,
-    `## Metrik Utama`,
-    ``,
-    `| Metrik | Nilai | Tren |`,
-    `| :--- | :--- | :--- |`,
-    kpiLines,
-    ``,
-    ...(breakdownLines
-      ? [
-          `## Juara vs Waspada — Rincian Segmen & Item`,
-          ``,
-          `| Item / Segmen | Angka Utama | Status | Catatan |`,
-          `| :--- | :--- | :--- | :--- |`,
-          breakdownLines,
-          ``,
-        ]
-      : []),
-    `## Temuan Kunci & Anomali`,
-    ``,
-    insightLines,
-    ``,
-    `## Aksi Prioritas`,
-    ``,
-    actionLines,
-    ``,
-    `## Sumber & Jejak Data`,
-    ``,
-    `| Rujukan Metrik | Nilai | Basis | Jejak Kolom & Baris |`,
-    `| :--- | :--- | :--- | :--- |`,
-    sourceLines || `| Data Sumber | ${rows.length} baris | Data User | Dihitung langsung dari \`${filename}\` |`,
-    ``,
-    `## Audit Data (Skor Kesehatan: ${architect.healthScore}/100)`,
-    ``,
-    auditNoteLines,
-    ``,
-    `| Kolom | Tipe | Kelengkapan | Nilai Unik | Rentang / Contoh |`,
-    `| :--- | :--- | :--- | :--- | :--- |`,
-    profileLines,
-    ``,
-    `## Kueri SQL`,
-    ``,
-    `### 1. SQL Pembersihan Data`,
-    `\`\`\`sql`,
-    architect.cleaningSQL,
-    `\`\`\``,
-    ``,
-    `### 2. SQL Agregasi Analitik`,
-    `\`\`\`sql`,
-    architect.analysisSQL,
-    `\`\`\``,
-    ``,
-  ].join('\n');
-}
-
-function handleExportMarkdown() {
-  const isPulse = state.appMode === 'pulse';
-  const md = isPulse ? buildPulseMarkdownReport() : buildStudioMarkdownReport();
-
-  if (!md) {
-    showToast('Jalankan analisis terlebih dahulu sebelum ekspor .md.');
-    return;
-  }
-
-  const slugSource = isPulse
-    ? state.pulse.lastReport?.question?.slice(0, 32) || 'radar-pasar'
-    : state.studio.dataset?.filename?.replace(/\.csv$/i, '') || 'lab-data';
-
-  const baseName = slugSource
-    .replace(/[^a-zA-Z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .toLowerCase();
-  const prefix = isPulse ? 'hnfz-radar' : 'hnfz-lab';
-
-  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${prefix}-${baseName}.md`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-  showToast(`Berhasil ekspor ${prefix}-${baseName}.md`);
 }
 
 /* =========================================================
@@ -4133,6 +4502,60 @@ function drawFittedText(ctx, text, x, y, maxWidth, baseSize, minSize, fontWeight
   ctx.fillText(output, x, y);
 }
 
+function drawAutoFitKpiValue(ctx, text, x, y, maxWidth, fontFamily, color) {
+  const clean = String(text || '—').trim() || '—';
+  let size = 44;
+  const minSingleLineSize = 22;
+
+  while (size >= minSingleLineSize) {
+    ctx.font = `700 ${size}px ${fontFamily}`;
+    if (ctx.measureText(clean).width <= maxWidth) {
+      ctx.fillStyle = color;
+      ctx.fillText(clean, x, y);
+      return y + size + 16;
+    }
+    size -= 2;
+  }
+
+  // Graceful 2-line wrap fallback if value is still wide (never clips numbers)
+  const wrapFontSize = 24;
+  ctx.font = `700 ${wrapFontSize}px ${fontFamily}`;
+  ctx.fillStyle = color;
+  const tokens = clean
+    .replace(/([–—/])/g, ' $1 ')
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (tokens.length <= 1) {
+    ctx.fillText(clean, x, y, maxWidth);
+    return y + wrapFontSize + 16;
+  }
+
+  let line1 = tokens[0];
+  let splitIdx = 1;
+  for (let i = 1; i < tokens.length; i += 1) {
+    const candidate = `${line1} ${tokens[i]}`.replace(/\s*([–—/])\s*/g, ' $1 ');
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      line1 = candidate;
+      splitIdx = i + 1;
+    } else {
+      break;
+    }
+  }
+  const line2 = tokens
+    .slice(splitIdx)
+    .join(' ')
+    .replace(/\s*([–—/])\s*/g, ' $1 ')
+    .trim();
+
+  ctx.fillText(line1, x, y, maxWidth);
+  if (line2) {
+    ctx.fillText(line2, x, y + 30, maxWidth);
+    return y + 66;
+  }
+  return y + wrapFontSize + 16;
+}
+
 function renderShareableCardCanvas() {
   const isPulse = state.appMode === 'pulse';
   const report = isPulse ? state.pulse.lastReport : state.studio.lastReport;
@@ -4187,7 +4610,7 @@ function renderShareableCardCanvas() {
 
   ctx.font = `800 28px ${sansFont}`;
   ctx.fillStyle = isPulse ? '#111827' : '#F4F4F5';
-  ctx.fillText('HNFZ ANALYST', 146, 76);
+  ctx.fillText('HNFZ ANALYST™', 146, 76);
 
   ctx.font = `500 17px ${monoFont}`;
   ctx.fillStyle = isPulse ? '#4B5563' : '#A1A1AA';
@@ -4458,15 +4881,12 @@ function renderShareableCardCanvas() {
       isPulse ? '#111827' : '#A1A1AA'
     );
 
-    drawFittedText(
+    const nextMeaningY = drawAutoFitKpiValue(
       ctx,
       kpi.value || '—',
       cardX + 26,
-      cardY + 74,
+      cardY + 68,
       cardW - 52,
-      44,
-      26,
-      '700',
       monoFont,
       isPulse ? '#111827' : '#FAFAFA'
     );
@@ -4479,7 +4899,7 @@ function renderShareableCardCanvas() {
     ctx.font = `500 20px ${bodyFont}`;
     ctx.fillStyle = isPulse ? '#1F2937' : '#D4D4D8';
     const meaningLines = wrapCanvasLines(ctx, `Artinya: ${meaning}`, cardW - 52, 4);
-    let mY = cardY + 148;
+    let mY = Math.max(cardY + 144, nextMeaningY);
     meaningLines.forEach((line) => {
       if (mY <= cardY + 252) {
         ctx.fillText(line, cardX + 26, mY);
@@ -4488,7 +4908,7 @@ function renderShareableCardCanvas() {
     });
   });
 
-  // 6. Clean Footer Watermark (y = 1222..1282)
+  // 6. Clean Footer Watermark Attribution (y = 1220..1292)
   ctx.strokeStyle = isPulse ? 'rgba(17,24,39,0.2)' : 'rgba(255,255,255,0.1)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -4501,13 +4921,18 @@ function renderShareableCardCanvas() {
     month: 'short',
     year: 'numeric',
   });
-  ctx.font = `500 18px ${bodyFont}`;
+  ctx.font = `500 17px ${bodyFont}`;
   ctx.fillStyle = isPulse ? '#4B5563' : '#A1A1AA';
-  ctx.fillText(`Dianalisis oleh 3 Agen AI · ${dateLabel}`, 76, 1246);
+  ctx.fillText(`3 Agen AI · ${dateLabel}`, 76, 1246);
 
-  const wm = 'hnfzanalyst.github.io';
-  ctx.font = `700 19px ${monoFont}`;
-  const wmW = ctx.measureText(wm).width + 32;
+  const wm = 'Hnfz Analyst™ · hnfzanalyst.github.io · © 2026 T. Hanif A.';
+  let wmFontSize = 15;
+  ctx.font = `700 ${wmFontSize}px ${monoFont}`;
+  while (wmFontSize > 12 && ctx.measureText(wm).width + 32 > 640) {
+    wmFontSize -= 1;
+    ctx.font = `700 ${wmFontSize}px ${monoFont}`;
+  }
+  const wmW = Math.min(650, ctx.measureText(wm).width + 30);
   const wmX = W - 76 - wmW;
   fillStrokeRoundRect(
     ctx,
@@ -4520,8 +4945,18 @@ function renderShareableCardCanvas() {
     null,
     0
   );
-  ctx.fillStyle = isPulse ? '#D9F99D' : '#F4F4F5';
-  ctx.fillText(wm, wmX + 16, 1245);
+  drawFittedText(
+    ctx,
+    wm,
+    wmX + 15,
+    1246,
+    wmW - 30,
+    wmFontSize,
+    12,
+    '700',
+    monoFont,
+    isPulse ? '#D9F99D' : '#F4F4F5'
+  );
 
   return canvas;
 }
@@ -4679,6 +5114,7 @@ async function handleExportCardPng() {
 }
 
 async function handleLaunchStudioPipeline(overrideRun = null) {
+  if (window.__HNFZ_UNAUTHORIZED_HOST__) return;
   const hasOverride =
     overrideRun &&
     typeof overrideRun === 'object' &&
@@ -4757,6 +5193,8 @@ async function handleLaunchStudioPipeline(overrideRun = null) {
         dataset: datasetToRun,
         goal: goalToRun,
         apiKey: state.apiKey,
+        provider: state.provider,
+        customBaseUrl: state.customBaseUrl,
         modelName: state.modelName,
         signal: controller.signal,
       },
@@ -4854,7 +5292,22 @@ function bindEvents() {
 
   dom.appModePulse?.addEventListener('click', () => setAppMode('pulse'));
   dom.appModeStudio?.addEventListener('click', () => setAppMode('studio'));
-  dom.btnExportMd?.addEventListener('click', handleExportMarkdown);
+
+  document.addEventListener('pointerdown', (e) => {
+    if (e.target instanceof Element && e.target.closest('canvas, .chart-custom-legend')) {
+      return;
+    }
+    Object.values(chartInstances).forEach((chart) => {
+      if (!chart) return;
+      const active = chart.getActiveElements?.() || [];
+      const tipActive = chart.tooltip?.getActiveElements?.() || [];
+      if (active.length > 0 || tipActive.length > 0) {
+        chart.setActiveElements([]);
+        chart.tooltip?.setActiveElements?.([], { x: 0, y: 0 });
+        chart.update('none');
+      }
+    });
+  });
 
   // Live Telemetry Status Pill & Popover
   dom.connectionStatusPill?.addEventListener('click', (e) => {
@@ -4956,40 +5409,107 @@ function bindEvents() {
     }
   });
 
-  dom.btnToggleKeyVisibility.addEventListener('click', () => {
+  dom.btnToggleKeyVisibility?.addEventListener('click', () => {
     const isPassword = dom.inputApiKey.type === 'password';
     dom.inputApiKey.type = isPassword ? 'text' : 'password';
-    dom.btnToggleKeyVisibility.textContent = isPassword ? 'Hide' : 'Show';
+    dom.btnToggleKeyVisibility.textContent = isPassword ? 'Sembunyikan' : 'Lihat';
   });
 
-  document.querySelectorAll('.model-preset-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      dom.inputModelName.value = btn.dataset.modelPreset || DEFAULT_MODEL;
+  dom.settingsProviderPills?.addEventListener('click', (e) => {
+    const pill = e.target.closest('.provider-pill-btn');
+    if (!pill || !pill.dataset.provider) return;
+    const nextProvider = pill.dataset.provider;
+    if (!BYOK_PROVIDERS[nextProvider]) return;
+    state.draftProvider = nextProvider;
+    syncSettingsModalDraftUi({ forceProviderDefaultModel: true });
+  });
+
+  dom.inputApiKey?.addEventListener('input', () => {
+    syncSettingsModalDraftUi();
+  });
+
+  dom.inputModelName?.addEventListener('input', () => {
+    const draftKey = dom.inputApiKey?.value.trim() || '';
+    const detectedId = detectProviderFromApiKey(draftKey);
+    const chosenProvider = BYOK_PROVIDERS[state.draftProvider] ? state.draftProvider : 'auto';
+    const effId = chosenProvider !== 'auto' ? chosenProvider : detectedId || 'gemini';
+    const provSpec = BYOK_PROVIDERS[effId] || BYOK_PROVIDERS.gemini;
+    const chipList =
+      !draftKey && chosenProvider === 'auto'
+        ? [DEFAULT_MODEL, 'gemini-flash-lite-latest', 'gemini-2.5-flash']
+        : provSpec.models;
+    renderSettingsModelChips(chipList, dom.inputModelName.value);
+  });
+
+  dom.settingsModelChips?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.model-preset-btn');
+    if (!btn || !dom.inputModelName) return;
+    dom.inputModelName.value = btn.dataset.modelPreset || DEFAULT_MODEL;
+    dom.settingsModelChips.querySelectorAll('.model-preset-btn').forEach((b) => {
+      b.classList.toggle('is-active', b === btn);
     });
   });
 
   dom.settingsForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    state.apiKey = dom.inputApiKey.value.trim();
-    state.modelName = resolveActiveModel(dom.inputModelName.value);
-    if (state.apiKey) {
-      localStorage.setItem(STORAGE_KEYS.API_KEY, state.apiKey);
-    } else {
-      localStorage.removeItem(STORAGE_KEYS.API_KEY);
+    const nextKey = dom.inputApiKey.value.trim();
+    const nextProvider = BYOK_PROVIDERS[state.draftProvider] ? state.draftProvider : 'auto';
+    const nextCustomUrl = dom.inputCustomBaseUrl?.value.trim() || '';
+
+    if (nextKey && nextProvider === 'custom' && !normalizeCustomEndpointUrl(nextCustomUrl)) {
+      showToast('Masukkan Base URL yang valid (diawali https:// atau http://).');
+      dom.inputCustomBaseUrl?.focus();
+      return;
     }
-    localStorage.setItem(STORAGE_KEYS.MODEL_NAME, state.modelName);
+
+    state.apiKey = nextKey;
+    state.provider = nextKey ? nextProvider : 'auto';
+    state.draftProvider = state.provider;
+    state.customBaseUrl = nextCustomUrl;
+    state.modelName = resolveActiveModel(dom.inputModelName.value, state.provider, state.apiKey);
+
+    try {
+      if (state.apiKey) {
+        localStorage.setItem(STORAGE_KEYS.API_KEY, state.apiKey);
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.API_KEY);
+      }
+      localStorage.setItem(STORAGE_KEYS.PROVIDER, state.provider);
+      if (state.customBaseUrl) {
+        localStorage.setItem(STORAGE_KEYS.CUSTOM_BASE_URL, state.customBaseUrl);
+      } else {
+        localStorage.removeItem(STORAGE_KEYS.CUSTOM_BASE_URL);
+      }
+      localStorage.setItem(STORAGE_KEYS.MODEL_NAME, state.modelName);
+    } catch {
+      // Ignore storage quota / private browsing errors safely
+    }
+
     syncSettingsUi();
     closeSettingsModal();
-    showToast(`Saved (${getRouteBadgeText()} · ${state.modelName})`);
+    const provMeta = getActiveByokProviderMeta();
+    const summaryLabel = provMeta
+      ? `Live · BYOK (${provMeta.shortLabel} · ${state.modelName})`
+      : `Live · Free (${state.modelName})`;
+    showToast(`Pengaturan disimpan: ${summaryLabel}`);
   });
 
   dom.btnClearSettings.addEventListener('click', () => {
     state.apiKey = '';
+    state.provider = 'auto';
+    state.draftProvider = 'auto';
+    state.customBaseUrl = '';
     state.modelName = DEFAULT_MODEL;
-    localStorage.removeItem(STORAGE_KEYS.API_KEY);
-    localStorage.setItem(STORAGE_KEYS.MODEL_NAME, DEFAULT_MODEL);
+    try {
+      localStorage.removeItem(STORAGE_KEYS.API_KEY);
+      localStorage.removeItem(STORAGE_KEYS.PROVIDER);
+      localStorage.removeItem(STORAGE_KEYS.CUSTOM_BASE_URL);
+      localStorage.setItem(STORAGE_KEYS.MODEL_NAME, DEFAULT_MODEL);
+    } catch {
+      // Ignore storage errors safely
+    }
     syncSettingsUi();
-    showToast('Using Free Server (Live · Free)');
+    showToast('Kembali memakai Server Gratis (Live · Free)');
   });
 
   // Pulse (Radar) Events
@@ -5202,7 +5722,95 @@ function handlePopState(e) {
   }
 }
 
+function printConsoleOwnershipSignature() {
+  try {
+    console.log(
+      '%c Hnfz Analyst™ %c © 2026 T. Hanif A. All Rights Reserved. · https://hnfzanalyst.github.io ',
+      'background:#2546F0;color:#D9F99D;font-weight:800;padding:4px 8px;border-radius:6px 0 0 6px;font-family:monospace;',
+      'background:#111827;color:#F8FAFC;font-weight:600;padding:4px 10px;border-radius:0 6px 6px 0;font-family:monospace;'
+    );
+  } catch {
+    // No-op if console styling is restricted
+  }
+}
+
+function renderSecurityGuardOverlay({ title, body, ctaLabel }) {
+  if (document.getElementById('hnfz-security-overlay')) return;
+  const overlay = document.createElement('div');
+  overlay.id = 'hnfz-security-overlay';
+  overlay.className = 'hnfz-guard-overlay';
+  overlay.setAttribute('role', 'alertdialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.innerHTML = `
+    <div class="hnfz-guard-card space-y-4">
+      <div class="inline-block px-3 py-1 rounded-full bg-[#D9F99D] text-[#111827] font-mono text-xs font-bold">
+        Hnfz Analyst&trade; &middot; Official Notice
+      </div>
+      <h2 class="text-lg sm:text-xl font-bold text-white m-0">${escapeHtml(title)}</h2>
+      <p class="text-xs sm:text-sm text-zinc-300 leading-relaxed m-0">${escapeHtml(body)}</p>
+      <div class="pt-1">
+        <a
+          href="https://hnfzanalyst.github.io"
+          target="_top"
+          rel="noopener noreferrer"
+          class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#2546F0] hover:bg-[#1D39C9] text-white text-xs sm:text-sm font-bold no-underline"
+        >
+          ${escapeHtml(ctaLabel)} &nearr;
+        </a>
+      </div>
+      <p class="text-[11px] font-mono text-zinc-400 m-0">
+        &copy; 2026 T. Hanif A. All Rights Reserved.
+      </p>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+}
+
+function enforceRuntimeSecurityGuards() {
+  const host = String(window.location?.hostname || '').toLowerCase().trim();
+  const isLocalDev = host === 'localhost' || host === '127.0.0.1';
+
+  if (!ALLOWED_HOSTNAMES.has(host)) {
+    window.__HNFZ_UNAUTHORIZED_HOST__ = true;
+    renderSecurityGuardOverlay({
+      title: 'Salinan Tidak Resmi Terdeteksi',
+      body: 'Hnfz Analyst™ adalah karya resmi T. Hanif A. Silakan akses langsung melalui situs resmi di hnfzanalyst.github.io.',
+      ctaLabel: 'Buka Situs Resmi Hnfz Analyst™',
+    });
+    return false;
+  }
+
+  // Production-only Anti-Iframe Guard (never blocks localhost / 127.0.0.1 preview)
+  if (!isLocalDev) {
+    let isFramed = false;
+    try {
+      isFramed = window.self !== window.top;
+    } catch {
+      isFramed = true;
+    }
+
+    if (isFramed) {
+      try {
+        window.top.location = window.self.location.href;
+      } catch {
+        // Fallback overlay if parent iframe is sandboxed
+      }
+      renderSecurityGuardOverlay({
+        title: 'Buka Langsung di Tab Penuh',
+        body: 'Demi keamanan API Key & kualitas tampilan, Hnfz Analyst™ tidak dapat dijalankan di dalam iframe pihak ketiga.',
+        ctaLabel: 'Buka Hnfz Analyst™ Secara Langsung',
+      });
+    }
+  }
+
+  return true;
+}
+
 function init() {
+  printConsoleOwnershipSignature();
+  if (!enforceRuntimeSecurityGuards()) {
+    return;
+  }
   cacheDom();
   initScrollRevealObserver();
   loadSettings();

@@ -1,6 +1,12 @@
+/*!
+ * Hnfz Analyst™ — Copyright (c) 2026 T. Hanif A. All Rights Reserved.
+ * Unauthorized copying, cloning, or redistribution is strictly prohibited.
+ * Official site: https://hnfzanalyst.github.io
+ */
+
 /**
- * Bank topik populer Radar V2.1 (4 kategori × 12 topik segar bebas jargon)
- * & 3 skenario data contoh realistis Lab untuk Hnfz Analyst (Radar & Lab).
+ * Bank topik populer Radar (4 kategori × 12 topik segar bebas jargon)
+ * & 3 skenario data contoh realistis Lab untuk Hnfz Analyst™ (Radar & Lab).
  */
 
 export const RADAR_TOPIC_CATEGORIES = {
@@ -262,10 +268,11 @@ export const SAMPLE_DATASETS = {
     filename: 'penjualan_margin_umkm_2026.csv',
     badge: 'UMKM & Laba',
     rowCountLabel: '18 baris',
+    chartUnits: { primary: 'Rp jt', secondary: '%' },
     description:
       'Data penjualan bulanan, diskon, biaya iklan, persentase laba kotor, dan tingkat retur di Shopee, Tokopedia, TikTok Shop & Toko Offline.',
     suggestedGoal:
-      'Evaluasi produk dan kanal dengan laba paling sehat, serta temukan penyebab lonjakan retur dan diskon yang menggerus keuntungan.',
+      'Evaluasi tren omzet vs biaya iklan bulanan, produk/kanal dengan margin laba paling sehat, serta penyebab lonjakan retur.',
     csv: `bulan,lini_produk,kanal_penjualan,unit_terjual,omzet_juta,diskon_persen,biaya_iklan_juta,margin_kotor_persen,retur_persen
 2026-01,Kopi Susu Literan,Shopee,420,35.7,8,4.2,38.5,1.4
 2026-01,Matcha Ceremonial,TikTok Shop,310,34.1,10,5.1,42.0,1.9
@@ -293,10 +300,11 @@ export const SAMPLE_DATASETS = {
     filename: 'analisis_ulasan_pelanggan_2026.csv',
     badge: 'Kepuasan & Produk',
     rowCountLabel: '18 baris',
+    chartUnits: { primary: '%', secondary: 'bintang (1–5)' },
     description:
       'Rekap rating bintang, keluhan kemasan, kecepatan pengiriman, dan persentase beli ulang pelanggan di berbagai wilayah.',
     suggestedGoal:
-      'Temukan penyebab utama turunnya rating pada lini produk atau wilayah tertentu serta faktor pendorong beli ulang tertinggi.',
+      'Pantau tren beli ulang vs keluhan kemasan per bulan, serta bandingkan rating bintang antar lini produk dan wilayah.',
     csv: `bulan,lini_produk,wilayah_kirim,jumlah_ulasan,rating_bintang,keluhan_kemasan_persen,rata_hari_kirim,beli_ulang_persen,topik_komentar_utama
 2026-01,Serum Niacinamide,Jabodetabek,340,4.85,1.8,1.4,44.2,Tekstur ringan & cepat meresap
 2026-01,Sunscreen Gel SPF50,Jawa Barat,290,4.78,2.1,1.9,41.5,Tidak whitecast & nyaman dipakai
@@ -324,10 +332,11 @@ export const SAMPLE_DATASETS = {
     filename: 'performa_kampanye_digital_2026.csv',
     badge: 'Iklan & Penjualan',
     rowCountLabel: '18 baris',
+    chartUnits: { primary: 'Rp jt', secondary: 'x lipat' },
     description:
       'Perbandingan biaya iklan, klik, jumlah pesanan, dan kelipatan omzet dibanding biaya iklan di TikTok, Meta, Google Search & Kreator Afiliasi.',
     suggestedGoal:
-      'Bandingkan hasil penjualan per biaya iklan antar kanal promosi, temukan iklan yang boncos, dan susun realokasi anggaran terbaik.',
+      'Lacak tren omzet vs biaya iklan per periode, bandingkan rasio omzet per iklan antar kanal promosi, dan susun realokasi anggaran.',
     csv: `periode,kanal_kampanye,format_iklan,biaya_iklan_juta,tayangan_ribu,klik,jumlah_pesanan,omzet_juta,rasio_omzet_per_iklan
 2026-01,TikTok Ads,Video Pendek Pengguna,18.0,640,14200,540,86.4,4.80
 2026-01,Meta Ads,Katalog Geser,22.0,410,9800,390,66.3,3.01

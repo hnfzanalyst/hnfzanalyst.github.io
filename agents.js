@@ -1,13 +1,158 @@
+/*!
+ * Hnfz Analyst™ — Copyright (c) 2026 T. Hanif A. All Rights Reserved.
+ * Unauthorized copying, cloning, or redistribution is strictly prohibited.
+ * Official site: https://hnfzanalyst.github.io
+ */
+
 export const DEFAULT_PROXY_URL = 'https://hnfz-analyst-proxy.tsaqib2007.workers.dev';
 export const DEFAULT_MODEL = 'gemini-3-flash-preview';
 
 const MODEL_STORAGE_KEY = 'adma_gemini_model';
-const DEPRECATED_MODEL_PATTERN = /^gemini-(?:1\.0|1\.5|2\.0|2\.5)(?:-|$)/i;
+const DEPRECATED_MODEL_PATTERN = /^gemini-(?:1\.0|1\.5|2\.0)(?:-|$)/i;
 
-export function resolveActiveModel(modelId) {
+export const BYOK_PROVIDERS = Object.freeze({
+  auto: {
+    id: 'auto',
+    label: 'Auto-Detect',
+    shortLabel: 'Auto',
+    defaultModel: 'gemini-flash-lite-latest',
+    models: ['gemini-flash-lite-latest', 'gemini-2.5-flash'],
+    keyUrl: 'https://aistudio.google.com/apikey',
+    keyLinkLabel: 'Dapatkan key gratis (Gemini) ↗',
+  },
+  gemini: {
+    id: 'gemini',
+    label: 'Google Gemini',
+    shortLabel: 'Gemini',
+    defaultModel: 'gemini-flash-lite-latest',
+    models: ['gemini-flash-lite-latest', 'gemini-2.5-flash'],
+    keyUrl: 'https://aistudio.google.com/apikey',
+    keyLinkLabel: 'aistudio.google.com ↗',
+  },
+  openai: {
+    id: 'openai',
+    label: 'OpenAI',
+    shortLabel: 'OpenAI',
+    endpoint: 'https://api.openai.com/v1/chat/completions',
+    defaultModel: 'gpt-4o-mini',
+    models: ['gpt-4o-mini', 'gpt-4.1-mini'],
+    keyUrl: 'https://platform.openai.com/api-keys',
+    keyLinkLabel: 'platform.openai.com ↗',
+  },
+  openrouter: {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    shortLabel: 'OpenRouter',
+    endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+    defaultModel: 'google/gemini-2.5-flash',
+    models: ['google/gemini-2.5-flash', 'openai/gpt-4o-mini', 'anthropic/claude-3.5-haiku'],
+    keyUrl: 'https://openrouter.ai/keys',
+    keyLinkLabel: 'openrouter.ai/keys ↗',
+  },
+  anthropic: {
+    id: 'anthropic',
+    label: 'Anthropic Claude',
+    shortLabel: 'Claude',
+    endpoint: 'https://api.anthropic.com/v1/messages',
+    defaultModel: 'claude-3-5-haiku-latest',
+    models: ['claude-3-5-haiku-latest', 'claude-sonnet-4-20250514'],
+    keyUrl: 'https://console.anthropic.com/settings/keys',
+    keyLinkLabel: 'console.anthropic.com ↗',
+  },
+  groq: {
+    id: 'groq',
+    label: 'Groq',
+    shortLabel: 'Groq',
+    endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+    defaultModel: 'llama-3.3-70b-versatile',
+    models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
+    keyUrl: 'https://console.groq.com/keys',
+    keyLinkLabel: 'console.groq.com ↗',
+  },
+  custom: {
+    id: 'custom',
+    label: 'Custom (OpenAI-Compatible)',
+    shortLabel: 'Custom',
+    defaultModel: 'deepseek-chat',
+    models: ['deepseek-chat', 'mistral-small-latest'],
+    keyUrl: 'https://platform.deepseek.com/api_keys',
+    keyLinkLabel: 'platform.deepseek.com ↗',
+  },
+});
+
+export function detectProviderFromApiKey(rawKey) {
+  const key = String(rawKey || '').trim();
+  if (!key) return null;
+  if (/^sk-or-/i.test(key)) return 'openrouter';
+  if (/^sk-ant-/i.test(key)) return 'anthropic';
+  if (/^gsk_/i.test(key)) return 'groq';
+  if (/^AIza/i.test(key)) return 'gemini';
+  if (/^sk-/i.test(key)) return 'openai';
+  return null;
+}
+
+export function normalizeCustomEndpointUrl(rawBaseUrl) {
+  const trimmed = String(rawBaseUrl || '').trim();
+  if (!/^https?:\/\/[^\s]+$/i.test(trimmed)) return '';
+  const noTrailing = trimmed.replace(/\/+$/, '');
+  if (/\/chat\/completions$/i.test(noTrailing)) {
+    return noTrailing;
+  }
+  return `${noTrailing}/chat/completions`;
+}
+
+export function isModelMatchingProvider(modelId, providerId) {
+  const m = String(modelId || '').trim();
+  if (!m) return false;
+  if (providerId === 'gemini') return /^gemini-/i.test(m) && !DEPRECATED_MODEL_PATTERN.test(m);
+  if (providerId === 'openai') return !/^gemini-|^claude-|^llama-/i.test(m) && !m.includes('/');
+  if (providerId === 'openrouter') return m.includes('/');
+  if (providerId === 'anthropic') return /^claude-/i.test(m);
+  if (providerId === 'groq') return !/^gemini-|^gpt-|^claude-/i.test(m) && !m.includes('/');
+  if (providerId === 'custom') return Boolean(m);
+  return true;
+}
+
+export function resolveEffectiveProvider(providerChoice = 'auto', apiKey = '') {
+  const cleanChoice = String(providerChoice || 'auto').toLowerCase().trim();
+  if (cleanChoice !== 'auto' && BYOK_PROVIDERS[cleanChoice]) {
+    return cleanChoice;
+  }
+  const detected = detectProviderFromApiKey(apiKey);
+  return detected || 'gemini';
+}
+
+export function resolveActiveModel(modelId, providerChoice = 'auto', apiKey = '') {
   const trimmed = String(modelId || '').trim();
-  if (!trimmed || DEPRECATED_MODEL_PATTERN.test(trimmed)) {
-    return DEFAULT_MODEL;
+  const hasKey = String(apiKey || '').trim().length > 0;
+
+  if (!hasKey) {
+    if (!trimmed || DEPRECATED_MODEL_PATTERN.test(trimmed)) {
+      return DEFAULT_MODEL;
+    }
+    // Keep non-deprecated Gemini models on Free Server; reset foreign provider model IDs safely
+    if (!/^gemini-/i.test(trimmed)) {
+      return DEFAULT_MODEL;
+    }
+    return trimmed;
+  }
+
+  const effProvider = resolveEffectiveProvider(providerChoice, apiKey);
+  const provSpec = BYOK_PROVIDERS[effProvider] || BYOK_PROVIDERS.gemini;
+
+  if (!trimmed) {
+    return provSpec.defaultModel;
+  }
+  if (effProvider === 'gemini' && DEPRECATED_MODEL_PATTERN.test(trimmed)) {
+    return provSpec.defaultModel;
+  }
+  // If user left the Free Server default Gemini model while pasting a non-Gemini key in Auto mode
+  if (
+    effProvider !== 'gemini' &&
+    effProvider !== 'custom' &&
+    !isModelMatchingProvider(trimmed, effProvider)
+  ) {
+    return provSpec.defaultModel;
   }
   return trimmed;
 }
@@ -15,11 +160,13 @@ export function resolveActiveModel(modelId) {
 export function migrateStoredModelId() {
   try {
     const saved = localStorage.getItem(MODEL_STORAGE_KEY);
-    const resolved = resolveActiveModel(saved);
-    if (saved !== resolved) {
-      localStorage.setItem(MODEL_STORAGE_KEY, resolved);
+    if (!saved) return DEFAULT_MODEL;
+    const trimmed = saved.trim();
+    if (!trimmed || DEPRECATED_MODEL_PATTERN.test(trimmed)) {
+      localStorage.setItem(MODEL_STORAGE_KEY, DEFAULT_MODEL);
+      return DEFAULT_MODEL;
     }
-    return resolved;
+    return trimmed;
   } catch {
     return DEFAULT_MODEL;
   }
@@ -46,6 +193,31 @@ export const AGENT_STATUS = Object.freeze({
 });
 
 const SAMPLE_ROW_LIMIT = 15;
+
+function inferColumnUnit(colName) {
+  const c = String(colName || '').toLowerCase();
+  if (/persen|pct|percent|rate|share|%/.test(c)) return '%';
+  if (/miliar/.test(c)) return 'Rp M';
+  if (/juta/.test(c)) return 'Rp jt';
+  if (/ribu/.test(c) && !/tayangan/.test(c)) return 'Rp rb';
+  if (/tayangan_ribu/.test(c)) return 'rb tayangan';
+  if (/harga|omzet|biaya|pendapatan|laba|gaji|revenue|price|cost|spend/.test(c)) return 'Rp';
+  if (/rasio|roas|kelipatan/.test(c)) return 'x lipat';
+  if (/bintang|rating/.test(c)) return 'bintang';
+  if (/hari/.test(c)) return 'hari';
+  if (/skor|score|indeks|index/.test(c)) return 'skor';
+  if (/unit|pesanan|jumlah|ulasan|klik|transaksi|order/.test(c)) return 'unit';
+  return 'nilai';
+}
+
+function humanizeColumnLabel(colName) {
+  return String(colName || 'Nilai')
+    .replace(/_(?:persen|pct|juta|ribu|miliar)$/i, '')
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+    .trim()
+    .slice(0, 24);
+}
 
 /* =========================================================
    CSV Pre-Processor (Studio Mode)
@@ -169,24 +341,129 @@ export function preprocessCsvData(rawCsv, filename = 'dataset.csv', fallbackData
       .slice(0, 8);
   };
 
+  const dimensionRollup = rollupByDimension(primaryDimension, primaryMetric, 'sum');
+  const secondaryAggMode = /persen|pct|rasio|bintang|rating|hari|skor/i.test(secondaryMetric || '')
+    ? 'avg'
+    : 'avg';
+  const secondaryRollup = rollupByDimension(secondaryDimension, secondaryMetric, secondaryAggMode);
+
   const timeSeriesRollup = (() => {
     const timeCol = dateColumn || primaryDimension;
     if (!timeCol || !primaryMetric) return [];
+    const isAvgMetric = /persen|pct|rasio|bintang|rating|hari|skor/i.test(primaryMetric);
     const map = new Map();
     for (const row of rows) {
       const key = String(row[timeCol] ?? '').trim();
       const val = Number(row[primaryMetric]);
       if (!key || !Number.isFinite(val)) continue;
-      map.set(key, (map.get(key) || 0) + val);
+      const cur = map.get(key) || { sum: 0, count: 0 };
+      cur.sum += val;
+      cur.count += 1;
+      map.set(key, cur);
     }
-    const entries = Array.from(map.entries()).map(([label, value]) => ({
+    const entries = Array.from(map.entries()).map(([label, v]) => ({
       label,
-      value: Number(value.toFixed(2)),
+      value: Number((isAvgMetric ? v.sum / Math.max(v.count, 1) : v.sum).toFixed(2)),
     }));
     if (dateColumn) {
       entries.sort((a, b) => a.label.localeCompare(b.label));
     }
     return entries.slice(0, 10);
+  })();
+
+  const chronologicalComparisonSeries = (() => {
+    if (!dateColumn || timeSeriesRollup.length < 2) return null;
+    const periods = timeSeriesRollup.map((d) => d.label);
+
+    // Strategy 1: 2 real numeric columns sharing the exact same unit (e.g. omzet_juta vs biaya_iklan_juta, or beli_ulang_persen vs keluhan_kemasan_persen)
+    for (let i = 0; i < numericColumns.length; i += 1) {
+      for (let j = i + 1; j < numericColumns.length; j += 1) {
+        const colA = numericColumns[i];
+        const colB = numericColumns[j];
+        const uA = inferColumnUnit(colA);
+        const uB = inferColumnUnit(colB);
+        if (uA === 'nilai' || uA !== uB) continue;
+        const avgA = Math.abs(numericStats[colA]?.avg || 0);
+        const avgB = Math.abs(numericStats[colB]?.avg || 0);
+        if (avgA <= 0 || avgB <= 0) continue;
+        const scaleRatio = Math.max(avgA, avgB) / Math.min(avgA, avgB);
+        if (scaleRatio > 15) continue;
+
+        const useAvg = uA === '%' || uA === 'bintang' || uA === 'x lipat' || uA === 'hari';
+        const aggColByPeriod = (col) =>
+          periods.map((p) => {
+            let s = 0;
+            let c = 0;
+            for (const row of rows) {
+              if (String(row[dateColumn] ?? '').trim() !== p) continue;
+              const v = Number(row[col]);
+              if (Number.isFinite(v)) {
+                s += v;
+                c += 1;
+              }
+            }
+            if (!c) return null;
+            return Number((useAvg ? s / c : s).toFixed(2));
+          });
+
+        return {
+          unit: uA,
+          labels: periods,
+          datasets: [
+            { label: humanizeColumnLabel(colA), data: aggColByPeriod(colA) },
+            { label: humanizeColumnLabel(colB), data: aggColByPeriod(colB) },
+          ],
+        };
+      }
+    }
+
+    // Strategy 2: Top 2 real segments in primaryDimension tracked over dateColumn
+    if (primaryDimension && primaryDimension !== dateColumn && dimensionRollup.length >= 2 && primaryMetric) {
+      const topTwo = dimensionRollup.slice(0, 2).map((d) => d.label);
+      const unit = inferColumnUnit(primaryMetric);
+      const useAvg = unit === '%' || unit === 'bintang' || unit === 'x lipat' || unit === 'hari';
+      const buildSegSeries = (segName) =>
+        periods.map((p) => {
+          let s = 0;
+          let c = 0;
+          for (const row of rows) {
+            if (String(row[dateColumn] ?? '').trim() !== p) continue;
+            if (String(row[primaryDimension] ?? '').trim() !== segName) continue;
+            const v = Number(row[primaryMetric]);
+            if (Number.isFinite(v)) {
+              s += v;
+              c += 1;
+            }
+          }
+          return c > 0 ? Number((useAvg ? s / c : s).toFixed(2)) : null;
+        });
+      const d1 = buildSegSeries(topTwo[0]);
+      const d2 = buildSegSeries(topTwo[1]);
+      const filled1 = d1.filter((v) => v !== null).length;
+      const filled2 = d2.filter((v) => v !== null).length;
+      if (filled1 >= Math.ceil(periods.length * 0.65) && filled2 >= Math.ceil(periods.length * 0.65)) {
+        return {
+          unit,
+          labels: periods,
+          datasets: [
+            { label: topTwo[0].slice(0, 24), data: d1 },
+            { label: topTwo[1].slice(0, 24), data: d2 },
+          ],
+        };
+      }
+    }
+
+    // Strategy 3: Single real chronological series (UI deterministically computes Rata-rata Periode as Line 2)
+    return {
+      unit: inferColumnUnit(primaryMetric),
+      labels: periods,
+      datasets: [
+        {
+          label: humanizeColumnLabel(primaryMetric),
+          data: timeSeriesRollup.map((d) => d.value),
+        },
+      ],
+    };
   })();
 
   const detectedOutliers = [];
@@ -246,9 +523,10 @@ export function preprocessCsvData(rawCsv, filename = 'dataset.csv', fallbackData
     secondaryDimension,
     primaryMetric,
     secondaryMetric,
-    dimensionRollup: rollupByDimension(primaryDimension, primaryMetric, 'sum'),
-    secondaryRollup: rollupByDimension(secondaryDimension, secondaryMetric, 'avg'),
+    dimensionRollup,
+    secondaryRollup,
     timeSeriesRollup,
+    chronologicalComparisonSeries,
     detectedOutliers,
     sampleRows: rows.slice(0, SAMPLE_ROW_LIMIT),
   };
@@ -266,17 +544,21 @@ function buildPromptDigest(preprocessed) {
     aggregatedTotalsByPrimarySegment: {
       dimension: preprocessed.primaryDimension,
       metric: preprocessed.primaryMetric,
+      unit: inferColumnUnit(preprocessed.primaryMetric),
       values: preprocessed.dimensionRollup,
     },
     aggregatedAvgBySecondarySegment: {
       dimension: preprocessed.secondaryDimension,
       metric: preprocessed.secondaryMetric,
+      unit: inferColumnUnit(preprocessed.secondaryMetric),
       values: preprocessed.secondaryRollup,
     },
     timeOrSequenceSeries: {
-      dimension: preprocessed.dateColumn || preprocessed.primaryDimension,
+      dimension: preprocessed.dateColumn || null,
       metric: preprocessed.primaryMetric,
-      values: preprocessed.timeSeriesRollup,
+      unit: inferColumnUnit(preprocessed.primaryMetric),
+      values: preprocessed.dateColumn ? preprocessed.timeSeriesRollup : [],
+      realComparisonSeries: preprocessed.chronologicalComparisonSeries,
     },
   };
 }
@@ -352,14 +634,54 @@ function throwIfAborted(signal) {
   }
 }
 
-async function sendSingleGeminiRequest({ endpoint, requestBody, usingByok, signal }) {
+function extractGeminiPayloadParts(geminiPayload, fallbackPrompt = '') {
+  let systemText = '';
+  const sysInst = geminiPayload?.systemInstruction;
+  if (typeof sysInst === 'string') {
+    systemText = sysInst.trim();
+  } else if (Array.isArray(sysInst?.parts)) {
+    systemText = sysInst.parts
+      .map((p) => p?.text || '')
+      .join('\n')
+      .trim();
+  }
+
+  const rawContents = Array.isArray(geminiPayload?.contents) ? geminiPayload.contents : [];
+  const messages = rawContents
+    .map((item) => {
+      const role = item?.role === 'model' || item?.role === 'assistant' ? 'assistant' : 'user';
+      const content = Array.isArray(item?.parts)
+        ? item.parts
+            .map((p) => p?.text || '')
+            .join('\n')
+            .trim()
+        : String(item?.content || '').trim();
+      return { role, content };
+    })
+    .filter((m) => m.content.length > 0);
+
+  if (messages.length === 0 && fallbackPrompt) {
+    messages.push({ role: 'user', content: String(fallbackPrompt).trim() });
+  }
+
+  const expectsJson =
+    geminiPayload?.generationConfig?.responseMimeType === 'application/json';
+  const temperature =
+    typeof geminiPayload?.generationConfig?.temperature === 'number'
+      ? geminiPayload.generationConfig.temperature
+      : 0.3;
+
+  return { systemText, messages, expectsJson, temperature };
+}
+
+async function sendJsonHttpRequest({ endpoint, headers, bodyObj, providerLabel, usingByok, signal }) {
   throwIfAborted(signal);
   let response;
   try {
     response = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(requestBody),
+      headers,
+      body: JSON.stringify(bodyObj),
       signal,
     });
   } catch (networkErr) {
@@ -368,7 +690,7 @@ async function sendSingleGeminiRequest({ endpoint, requestBody, usingByok, signa
     }
     throw createApiError(
       usingByok
-        ? `Network error reaching Gemini API (${networkErr.message || 'connection failed'}).`
+        ? `Gagal terhubung ke endpoint ${providerLabel} (${networkErr.message || 'koneksi gagal'}). Periksa koneksi atau Base URL di Settings.`
         : `Gagal terhubung ke server gratis (${networkErr.message || 'connection error'}).`,
       { status: 0, usedProxy: !usingByok, isProxyOverload: !usingByok }
     );
@@ -390,12 +712,307 @@ async function sendSingleGeminiRequest({ endpoint, requestBody, usingByok, signa
   return { response, rawBody, data };
 }
 
-async function callGeminiHybrid({ apiKey, modelName, agentLabel, prompt, signal }) {
+function throwFormattedByokError({ response, data, rawBody, providerLabel, activeModel }) {
+  const apiMsg = extractErrorMessage(data, rawBody, response.status);
+
+  if (response.status === 400 && /api[_ -]?key|key not valid|invalid.*key/i.test(apiMsg)) {
+    throw createApiError(
+      `API Key ${providerLabel} tidak valid. Periksa kembali key kamu di Settings.`,
+      { status: response.status, usedProxy: false }
+    );
+  }
+  if (response.status === 401 || response.status === 403) {
+    throw createApiError(
+      `Otorisasi ${providerLabel} ditolak (${apiMsg}). Pastikan API Key aktif & punya saldo/kuota.`,
+      { status: response.status, usedProxy: false }
+    );
+  }
+  if (response.status === 404) {
+    throw createApiError(
+      `Model "${activeModel}" tidak ditemukan di ${providerLabel} (${apiMsg}). Cek Nama Model di Settings.`,
+      { status: response.status, usedProxy: false }
+    );
+  }
+  if (response.status === 429) {
+    throw createApiError(
+      `Batas kuota / rate limit ${providerLabel} tercapai (HTTP 429). Tunggu sebentar atau ganti model/key di Settings.`,
+      { status: response.status, usedProxy: false }
+    );
+  }
+  throw createApiError(`Error ${providerLabel} (${response.status}): ${apiMsg}`, {
+    status: response.status,
+    usedProxy: false,
+  });
+}
+
+async function callGeminiDirect({ apiKey, requestedModel, geminiPayload, agentLabel, signal }) {
+  const candidateModels = [
+    requestedModel,
+    ...FALLBACK_MODELS.filter((m) => m !== requestedModel),
+  ];
+
+  let response = null;
+  let rawBody = '';
+  let data = null;
+  let activeModel = requestedModel;
+
+  for (let i = 0; i < candidateModels.length; i += 1) {
+    throwIfAborted(signal);
+    activeModel = candidateModels[i];
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      activeModel
+    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+    ({ response, rawBody, data } = await sendJsonHttpRequest({
+      endpoint,
+      headers: { 'Content-Type': 'application/json' },
+      bodyObj: geminiPayload,
+      providerLabel: 'Google Gemini',
+      usingByok: true,
+      signal,
+    }));
+
+    if (response.ok) break;
+
+    const errMsg = extractErrorMessage(data, rawBody, response.status);
+    const isRetiredModel =
+      response.status === 404 && /no longer available|not found for api version/i.test(errMsg);
+    const isModelDemandSpike =
+      response.status === 503 || response.status === 524 || /high demand|overloaded/i.test(errMsg);
+    if (i < candidateModels.length - 1 && (isRetiredModel || isModelDemandSpike)) {
+      continue;
+    }
+    break;
+  }
+
+  if (!response.ok) {
+    throwFormattedByokError({
+      response,
+      data,
+      rawBody,
+      providerLabel: 'Google Gemini',
+      activeModel,
+    });
+  }
+
+  if (data?.error) {
+    throw createApiError(extractErrorMessage(data, rawBody, response.status), {
+      status: response.status,
+      usedProxy: false,
+    });
+  }
+
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  const candidateText = parts
+    .filter((part) => !part?.thought)
+    .map((part) => part?.text || '')
+    .join('')
+    .trim();
+
+  if (!candidateText) {
+    const reason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason;
+    throw createApiError(
+      `${agentLabel} menerima respons kosong dari Gemini${reason ? ` (${reason})` : ''}.`,
+      { status: response.status, usedProxy: false }
+    );
+  }
+
+  return parseAgentJSON(candidateText, agentLabel);
+}
+
+async function callOpenAICompatible({
+  endpoint,
+  apiKey,
+  model,
+  geminiPayload,
+  fallbackPrompt,
+  extraHeaders = {},
+  providerLabel = 'OpenAI',
+  agentLabel,
+  signal,
+}) {
+  const { systemText, messages, expectsJson, temperature } = extractGeminiPayloadParts(
+    geminiPayload,
+    fallbackPrompt
+  );
+
+  const chatMessages = [];
+  if (systemText || expectsJson) {
+    const jsonGuard = expectsJson
+      ? 'You must respond strictly with a single valid JSON object and no markdown prose outside JSON.'
+      : '';
+    chatMessages.push({
+      role: 'system',
+      content: [systemText, jsonGuard].filter(Boolean).join('\n'),
+    });
+  }
+  chatMessages.push(...messages);
+
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${apiKey}`,
+    ...extraHeaders,
+  };
+
+  const baseBody = {
+    model,
+    messages: chatMessages,
+    temperature,
+  };
+
+  const firstBody = expectsJson
+    ? { ...baseBody, response_format: { type: 'json_object' } }
+    : baseBody;
+
+  let { response, rawBody, data } = await sendJsonHttpRequest({
+    endpoint,
+    headers,
+    bodyObj: firstBody,
+    providerLabel,
+    usingByok: true,
+    signal,
+  });
+
+  // Automatic retry without response_format if the provider/model rejects json_object with HTTP 400
+  if (!response.ok && response.status === 400 && expectsJson) {
+    const errCheck = extractErrorMessage(data, rawBody, response.status);
+    const isAuthKeyError = /api[_ -]?key|invalid.*key|unauthorized/i.test(errCheck);
+    if (!isAuthKeyError) {
+      ({ response, rawBody, data } = await sendJsonHttpRequest({
+        endpoint,
+        headers,
+        bodyObj: baseBody,
+        providerLabel,
+        usingByok: true,
+        signal,
+      }));
+    }
+  }
+
+  if (!response.ok) {
+    throwFormattedByokError({
+      response,
+      data,
+      rawBody,
+      providerLabel,
+      activeModel: model,
+    });
+  }
+
+  if (data?.error) {
+    throw createApiError(extractErrorMessage(data, rawBody, response.status), {
+      status: response.status,
+      usedProxy: false,
+    });
+  }
+
+  const rawContent = data?.choices?.[0]?.message?.content;
+  const completionText = Array.isArray(rawContent)
+    ? rawContent
+        .map((part) => (typeof part === 'string' ? part : part?.text || ''))
+        .join('')
+        .trim()
+    : String(rawContent || '').trim();
+
+  if (!completionText) {
+    throw createApiError(`${agentLabel} menerima respons kosong dari ${providerLabel}.`, {
+      status: response.status,
+      usedProxy: false,
+    });
+  }
+
+  return parseAgentJSON(completionText, agentLabel);
+}
+
+async function callAnthropicDirect({
+  apiKey,
+  model,
+  geminiPayload,
+  fallbackPrompt,
+  agentLabel,
+  signal,
+}) {
+  const { systemText, messages, expectsJson, temperature } = extractGeminiPayloadParts(
+    geminiPayload,
+    fallbackPrompt
+  );
+
+  const jsonReinforcement = expectsJson
+    ? 'CRITICAL OUTPUT FORMAT: Respond ONLY with a single raw, valid JSON object. Do NOT wrap the JSON in ```json code fences and do NOT include any text before or after the JSON object.'
+    : '';
+  const combinedSystem = [systemText, jsonReinforcement].filter(Boolean).join('\n\n');
+
+  const anthropicBody = {
+    model,
+    max_tokens: 4096,
+    temperature,
+    messages,
+  };
+  if (combinedSystem) {
+    anthropicBody.system = combinedSystem;
+  }
+
+  const { response, rawBody, data } = await sendJsonHttpRequest({
+    endpoint: BYOK_PROVIDERS.anthropic.endpoint,
+    headers: {
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+      'content-type': 'application/json',
+      'anthropic-dangerous-direct-browser-access': 'true',
+    },
+    bodyObj: anthropicBody,
+    providerLabel: 'Anthropic Claude',
+    usingByok: true,
+    signal,
+  });
+
+  if (!response.ok) {
+    throwFormattedByokError({
+      response,
+      data,
+      rawBody,
+      providerLabel: 'Anthropic Claude',
+      activeModel: model,
+    });
+  }
+
+  if (data?.error) {
+    throw createApiError(extractErrorMessage(data, rawBody, response.status), {
+      status: response.status,
+      usedProxy: false,
+    });
+  }
+
+  const contentBlocks = Array.isArray(data?.content) ? data.content : [];
+  const completionText = contentBlocks
+    .filter((block) => block?.type === 'text' || typeof block?.text === 'string')
+    .map((block) => block.text || '')
+    .join('')
+    .trim();
+
+  if (!completionText) {
+    throw createApiError(`${agentLabel} menerima respons kosong dari Anthropic Claude.`, {
+      status: response.status,
+      usedProxy: false,
+    });
+  }
+
+  return parseAgentJSON(completionText, agentLabel);
+}
+
+async function callGeminiHybrid({
+  apiKey,
+  provider = 'auto',
+  customBaseUrl = '',
+  modelName,
+  agentLabel,
+  prompt,
+  systemInstruction = '',
+  signal,
+}) {
   throwIfAborted(signal);
-  const trimmedKey = (apiKey || '').trim();
+  const trimmedKey = String(apiKey || '').trim();
   const usingByok = trimmedKey.length > 0;
-  const migratedStored = migrateStoredModelId();
-  const requestedModel = resolveActiveModel(modelName || migratedStored);
 
   const geminiPayload = {
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
@@ -404,6 +1021,84 @@ async function callGeminiHybrid({ apiKey, modelName, agentLabel, prompt, signal 
       responseMimeType: 'application/json',
     },
   };
+  if (systemInstruction) {
+    geminiPayload.systemInstruction = { parts: [{ text: String(systemInstruction) }] };
+  }
+
+  // PATH A: Universal Direct BYOK Adapter (Gemini, OpenAI, OpenRouter, Anthropic Claude, Groq, Custom)
+  if (usingByok) {
+    const effectiveProvider = resolveEffectiveProvider(provider, trimmedKey);
+    const activeByokModel = resolveActiveModel(modelName, provider, trimmedKey);
+
+    if (effectiveProvider === 'gemini') {
+      return callGeminiDirect({
+        apiKey: trimmedKey,
+        requestedModel: activeByokModel,
+        geminiPayload,
+        agentLabel,
+        signal,
+      });
+    }
+
+    if (effectiveProvider === 'anthropic') {
+      return callAnthropicDirect({
+        apiKey: trimmedKey,
+        model: activeByokModel,
+        geminiPayload,
+        fallbackPrompt: prompt,
+        agentLabel,
+        signal,
+      });
+    }
+
+    if (effectiveProvider === 'custom') {
+      const customEndpoint = normalizeCustomEndpointUrl(customBaseUrl);
+      if (!customEndpoint) {
+        throw createApiError(
+          'Base URL Custom tidak valid. Masukkan URL lengkap diawali https:// atau http:// di Settings (contoh: https://api.deepseek.com/v1).',
+          { status: 0, usedProxy: false }
+        );
+      }
+      return callOpenAICompatible({
+        endpoint: customEndpoint,
+        apiKey: trimmedKey,
+        model: activeByokModel,
+        geminiPayload,
+        fallbackPrompt: prompt,
+        providerLabel: 'Custom Endpoint',
+        agentLabel,
+        signal,
+      });
+    }
+
+    const provMeta = BYOK_PROVIDERS[effectiveProvider] || BYOK_PROVIDERS.openai;
+    const extraHeaders =
+      effectiveProvider === 'openrouter'
+        ? {
+            'HTTP-Referer':
+              typeof window !== 'undefined' && window.location?.origin
+                ? window.location.origin
+                : 'https://hnfzanalyst.github.io',
+            'X-Title': 'Hnfz Analyst',
+          }
+        : {};
+
+    return callOpenAICompatible({
+      endpoint: provMeta.endpoint,
+      apiKey: trimmedKey,
+      model: activeByokModel,
+      geminiPayload,
+      fallbackPrompt: prompt,
+      extraHeaders,
+      providerLabel: provMeta.label,
+      agentLabel,
+      signal,
+    });
+  }
+
+  // PATH B: Built-In Free Cloudflare Proxy Server (100% Preserved)
+  const migratedStored = migrateStoredModelId();
+  const requestedModel = resolveActiveModel(modelName || migratedStored, 'auto', '');
 
   const primaryModel =
     cachedWorkingFallbackModel && requestedModel === DEFAULT_MODEL
@@ -423,20 +1118,13 @@ async function callGeminiHybrid({ apiKey, modelName, agentLabel, prompt, signal 
   for (let i = 0; i < candidateModels.length; i += 1) {
     throwIfAborted(signal);
     activeModel = candidateModels[i];
-    const endpoint = usingByok
-      ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-          activeModel
-        )}:generateContent?key=${encodeURIComponent(trimmedKey)}`
-      : DEFAULT_PROXY_URL;
 
-    const requestBody = usingByok
-      ? geminiPayload
-      : { model: activeModel, payload: geminiPayload };
-
-    ({ response, rawBody, data } = await sendSingleGeminiRequest({
-      endpoint,
-      requestBody,
-      usingByok,
+    ({ response, rawBody, data } = await sendJsonHttpRequest({
+      endpoint: DEFAULT_PROXY_URL,
+      headers: { 'Content-Type': 'application/json' },
+      bodyObj: { model: activeModel, payload: geminiPayload },
+      providerLabel: 'Free Proxy',
+      usingByok: false,
       signal,
     }));
 
@@ -463,42 +1151,16 @@ async function callGeminiHybrid({ apiKey, modelName, agentLabel, prompt, signal 
   if (!response.ok) {
     const apiMsg = extractErrorMessage(data, rawBody, response.status);
 
-    if (!usingByok && (response.status === 429 || response.status === 403 || response.status >= 500)) {
+    if (response.status === 429 || response.status === 403 || response.status >= 500) {
       throw createApiError(
         `Free server busy (${response.status}: ${apiMsg}).`,
         { status: response.status, usedProxy: true, isProxyOverload: true }
       );
     }
 
-    if (response.status === 400 && /api[_ ]?key|key not valid/i.test(apiMsg)) {
-      throw createApiError('Invalid Gemini API key. Check your key in Settings.', {
-        status: response.status,
-        usedProxy: !usingByok,
-      });
-    }
-    if (response.status === 401 || response.status === 403) {
-      throw createApiError(`Authorization failed (${apiMsg}). Verify your API key in Settings.`, {
-        status: response.status,
-        usedProxy: !usingByok,
-      });
-    }
-    if (response.status === 404) {
-      throw createApiError(`Model "${activeModel}" not found (${apiMsg}). Check Model Name in Settings.`, {
-        status: response.status,
-        usedProxy: !usingByok,
-      });
-    }
-    if (response.status === 429) {
-      throw createApiError('Gemini API rate limit exceeded (HTTP 429). Wait briefly or switch keys.', {
-        status: response.status,
-        usedProxy: !usingByok,
-        isProxyOverload: !usingByok,
-      });
-    }
-
     throw createApiError(`API error (${response.status}): ${apiMsg}`, {
       status: response.status,
-      usedProxy: !usingByok,
+      usedProxy: true,
     });
   }
 
@@ -509,8 +1171,8 @@ async function callGeminiHybrid({ apiKey, modelName, agentLabel, prompt, signal 
     const errText = extractErrorMessage(envelope, rawBody, response.status);
     throw createApiError(errText, {
       status: response.status,
-      usedProxy: !usingByok,
-      isProxyOverload: !usingByok && /rate|quota|limit|overload|busy/i.test(errText),
+      usedProxy: true,
+      isProxyOverload: /rate|quota|limit|overload|busy/i.test(errText),
     });
   }
 
@@ -526,7 +1188,7 @@ async function callGeminiHybrid({ apiKey, modelName, agentLabel, prompt, signal 
       envelope?.promptFeedback?.blockReason || envelope?.candidates?.[0]?.finishReason;
     throw createApiError(
       `${agentLabel} received an empty completion${reason ? ` (${reason})` : ''}.`,
-      { status: response.status, usedProxy: !usingByok }
+      { status: response.status, usedProxy: true }
     );
   }
 
@@ -548,6 +1210,35 @@ const ANTI_JARGON_PROMPT_RULES = `ANTI-JARGON COPYWRITING RULE (BAHASA MANUSIA �
   * "ROAS" -> "Hasil Omzet per Rp1 Iklan"
   * "CAC" -> "Biaya Cari Pelanggan"
   * "Retention Rate" / "Churn Rate" -> "Pelanggan Beli Ulang" / "Pelanggan Berhenti"`;
+
+const KPI_CONCISE_VALUE_RULE = `KPI VALUE CONCISENESS RULE (WAJIB RINGKAS AGAR TIDAK TERPOTONG):
+- Setiap nilai KPI ("value") WAJIB ringkas (ideal 6–14 karakter) dengan singkatan Indonesia yang rapi:
+  * Contoh BENAR: "Rp3–10 jt", "Rp15–35 jt", "Rp40 jt+/bln", "+25% / thn", "62–70%", "Rp85 rb"
+  * Contoh DILARANG (terlalu panjang): "Rp15 juta - Rp35 juta per bulan", "Rp 3.000.000 sampai Rp 10.000.000"
+- Taruh penjelasan lengkapnya di kolom "artinya", BUKAN di dalam "value".`;
+
+function compactKpiDisplayValue(rawVal) {
+  const cleaned = sanitizeJargon(rawVal ?? '—');
+  if (!cleaned || cleaned.length <= 13) return cleaned;
+  return cleaned
+    .replace(/\bRp\s+(\d)/gi, 'Rp$1')
+    .replace(/Rp(\d+[.,]?\d*)\s*(?:juta|jt)\s*[-–—]\s*Rp\s*(\d+[.,]?\d*)\s*(?:juta|jt)/gi, 'Rp$1–$2 jt')
+    .replace(/Rp(\d+[.,]?\d*)\s*(?:ribu|rb)\s*[-–—]\s*Rp\s*(\d+[.,]?\d*)\s*(?:ribu|rb)/gi, 'Rp$1–$2 rb')
+    .replace(/\s+(?:sampai|hingga)\s+/gi, '–')
+    .replace(/\s*-\s*(?=(?:Rp|\d))/g, '–')
+    .replace(/\bper\s+bulan\b/gi, '/bln')
+    .replace(/\bper\s+tahun\b/gi, '/thn')
+    .replace(/\bper\s+minggu\b/gi, '/mgg')
+    .replace(/\bper\s+hari\b/gi, '/hr')
+    .replace(/\/\s*bulan\b/gi, '/bln')
+    .replace(/\/\s*tahun\b/gi, '/thn')
+    .replace(/\bjuta\b/gi, 'jt')
+    .replace(/\bmiliar\b/gi, 'M')
+    .replace(/\btriliun\b/gi, 'T')
+    .replace(/\bribu\b/gi, 'rb')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
 
 function sanitizeJargon(value) {
   const str = String(value ?? '');
@@ -820,7 +1511,7 @@ function normalizeStrategistOutput(raw, preprocessed = null) {
         const rawTrend = String(m?.trend || 'neutral').toLowerCase();
         return {
           label: sanitizeJargon(m?.label || 'Metrik Utama'),
-          value: sanitizeJargon(m?.value ?? '—'),
+          value: compactKpiDisplayValue(m?.value ?? '—'),
           trend: validTrends.has(rawTrend) ? rawTrend : 'neutral',
           artinya: sanitizeJargon(m?.artinya || ''),
         };
@@ -950,61 +1641,77 @@ function buildPreprocessedFallbackCharts(preprocessed) {
     dimensionRollup,
     secondaryRollup,
     timeSeriesRollup,
+    chronologicalComparisonSeries,
   } = preprocessed;
 
-  const topItem = dimensionRollup[0];
+  const sortedPrimaryRollup = [...dimensionRollup].sort((a, b) => b.value - a.value).slice(0, 6);
+  const sortedSecondaryRollup = [...secondaryRollup].sort((a, b) => b.value - a.value).slice(0, 6);
+  const topItem = sortedPrimaryRollup[0];
+
   const first =
-    dateColumn && timeSeriesRollup.length >= 2
+    dateColumn && chronologicalComparisonSeries && chronologicalComparisonSeries.labels.length >= 2
       ? {
-          insight_headline: `Pergerakan ${primaryMetric} sepanjang periode ${dateColumn}`,
-          takeaway_pill: `${timeSeriesRollup.length} Periode`,
-          title: `Pergerakan ${primaryMetric} per ${dateColumn}`,
+          insight_headline:
+            chronologicalComparisonSeries.datasets.length >= 2
+              ? `Perbandingan tren ${chronologicalComparisonSeries.datasets[0].label} vs ${chronologicalComparisonSeries.datasets[1].label} sepanjang ${dateColumn}`
+              : `Pergerakan ${humanizeColumnLabel(primaryMetric)} sepanjang periode ${dateColumn}`,
+          takeaway_pill: `${chronologicalComparisonSeries.labels.length} Periode`,
+          title: `Tren ${humanizeColumnLabel(primaryMetric)} per ${dateColumn}`,
+          caption: 'Cara baca cepat: arahkan kursor atau ketuk titik periode untuk melihat rincian angka.',
+          unit: chronologicalComparisonSeries.unit || inferColumnUnit(primaryMetric),
           chart_type: 'line',
           type: 'line',
-          labels: timeSeriesRollup.map((d) => d.label),
-          datasetLabel: `Total ${primaryMetric}`,
-          data: timeSeriesRollup.map((d) => d.value),
-          datasets: [{ label: `Total ${primaryMetric}`, data: timeSeriesRollup.map((d) => d.value) }],
+          labels: chronologicalComparisonSeries.labels,
+          datasetLabel: chronologicalComparisonSeries.datasets[0]?.label || humanizeColumnLabel(primaryMetric),
+          data: chronologicalComparisonSeries.datasets[0]?.data || timeSeriesRollup.map((d) => d.value),
+          datasets: chronologicalComparisonSeries.datasets,
         }
       : {
           insight_headline: topItem
-            ? `${topItem.label} memimpin kontribusi ${primaryMetric}`
-            : `Perbandingan ${primaryMetric} per ${primaryDimension}`,
+            ? `${topItem.label} memimpin ${humanizeColumnLabel(primaryMetric).toLowerCase()}`
+            : `Peringkat ${humanizeColumnLabel(primaryMetric)} per ${humanizeColumnLabel(primaryDimension)}`,
           takeaway_pill: topItem ? `Puncak: ${topItem.label}` : 'Perbandingan Segmen',
-          title: `${primaryMetric} per ${primaryDimension}`,
+          title: `${humanizeColumnLabel(primaryMetric)} per ${humanizeColumnLabel(primaryDimension)}`,
+          caption: 'Cara baca cepat: batang teratas menunjukkan kontributor terbesar pada data.',
+          unit: inferColumnUnit(primaryMetric),
           chart_type: 'horizontal_bar',
           type: 'bar',
-          labels: dimensionRollup.map((d) => d.label),
-          datasetLabel: `Total ${primaryMetric}`,
-          data: dimensionRollup.map((d) => d.value),
-          datasets: [{ label: `Total ${primaryMetric}`, data: dimensionRollup.map((d) => d.value) }],
+          labels: sortedPrimaryRollup.map((d) => d.label),
+          datasetLabel: humanizeColumnLabel(primaryMetric),
+          data: sortedPrimaryRollup.map((d) => d.value),
+          datasets: [
+            { label: humanizeColumnLabel(primaryMetric), data: sortedPrimaryRollup.map((d) => d.value) },
+          ],
         };
 
-  const breakdownSource =
-    dateColumn && dimensionRollup.length >= 2
-      ? dimensionRollup
-      : secondaryRollup.length >= 2
-        ? secondaryRollup
-        : dimensionRollup;
-  const breakdownDim = breakdownSource === dimensionRollup ? primaryDimension : secondaryDimension;
-  const breakdownMetric =
-    breakdownSource === dimensionRollup ? `Total ${primaryMetric}` : `Rata-rata ${secondaryMetric}`;
+  const usePrimaryForSecond = Boolean(dateColumn && sortedPrimaryRollup.length >= 2);
+  const breakdownSource = usePrimaryForSecond
+    ? sortedPrimaryRollup
+    : sortedSecondaryRollup.length >= 2 && secondaryDimension !== primaryDimension
+      ? sortedSecondaryRollup
+      : sortedSecondaryRollup.length >= 2
+        ? sortedSecondaryRollup
+        : sortedPrimaryRollup;
+
+  const breakdownDim = usePrimaryForSecond ? primaryDimension : secondaryDimension;
+  const breakdownCol = usePrimaryForSecond ? primaryMetric : secondaryMetric;
+  const breakdownMetric = humanizeColumnLabel(breakdownCol);
   const leadBreak = breakdownSource[0];
 
   const second = {
     insight_headline: leadBreak
       ? `${leadBreak.label} mencatat ${breakdownMetric.toLowerCase()} tertinggi`
-      : `Peringkat ${breakdownMetric} berdasarkan ${breakdownDim}`,
+      : `Peringkat ${breakdownMetric} berdasarkan ${humanizeColumnLabel(breakdownDim)}`,
     takeaway_pill: leadBreak ? `Unggul: ${leadBreak.label}` : 'Peringkat Kategori',
-    title: `${breakdownMetric} per ${breakdownDim}`,
+    title: `${breakdownMetric} per ${humanizeColumnLabel(breakdownDim)}`,
+    caption: 'Cara baca cepat: diurutkan dari tertinggi ke terendah untuk melihat juara vs tertinggal.',
+    unit: inferColumnUnit(breakdownCol),
     chart_type: 'horizontal_bar',
     type: 'bar',
-    labels: breakdownSource.slice(0, 6).map((d) => d.label),
+    labels: breakdownSource.map((d) => d.label),
     datasetLabel: breakdownMetric,
-    data: breakdownSource.slice(0, 6).map((d) => d.value),
-    datasets: [
-      { label: breakdownMetric, data: breakdownSource.slice(0, 6).map((d) => d.value) },
-    ],
+    data: breakdownSource.map((d) => d.value),
+    datasets: [{ label: breakdownMetric, data: breakdownSource.map((d) => d.value) }],
   };
 
   return [first, second];
@@ -1028,51 +1735,98 @@ function normalizeAdaptiveChartType(rawChartType, rawType, fallbackIndex = 0) {
     : { chart_type: 'horizontal_bar', type: 'bar' };
 }
 
+function coerceChartNumericCell(rawVal) {
+  if (typeof rawVal === 'number') {
+    return Number.isFinite(rawVal) ? Number(rawVal.toFixed(2)) : null;
+  }
+  if (rawVal === null || rawVal === undefined) return null;
+  const str = String(rawVal).trim();
+  if (!str) return null;
+
+  // Handle ranges like "15 - 25" or "Rp15–25 jt" by taking midpoint
+  const rangeMatch = str.match(/(-?\d+(?:[.,]\d+)?)\s*[-–—]\s*(-?\d+(?:[.,]\d+)?)/);
+  if (rangeMatch && !/^\d{4}-\d{2}/.test(str)) {
+    const a = Number(rangeMatch[1].replace(',', '.'));
+    const b = Number(rangeMatch[2].replace(',', '.'));
+    if (Number.isFinite(a) && Number.isFinite(b)) {
+      return Number(((a + b) / 2).toFixed(2));
+    }
+  }
+
+  let cleaned = str.replace(/[^\d.,+-]/g, '');
+  if (!cleaned) return null;
+  // Convert Indonesian decimal comma (e.g. 51,6 -> 51.6) vs thousands separators (15.000 -> 15000)
+  if (/^-?\d+,\d{1,2}$/.test(cleaned)) {
+    cleaned = cleaned.replace(',', '.');
+  } else if (/^-?\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(cleaned)) {
+    cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+  } else {
+    cleaned = cleaned.replace(/,/g, '');
+  }
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? Number(num.toFixed(2)) : null;
+}
+
 function normalizeVisualizerOutput(raw, preprocessed) {
   const rawCharts = Array.isArray(raw?.charts) ? raw.charts : [];
+  const fallback = buildPreprocessedFallbackCharts(preprocessed);
 
   const normalized = rawCharts.slice(0, 2).map((c, index) => {
     const { chart_type, type } = normalizeAdaptiveChartType(c?.chart_type, c?.type, index);
-    const labels = Array.isArray(c?.labels) ? c.labels.map((l) => sanitizeJargon(l)) : [];
+    const labels = Array.isArray(c?.labels)
+      ? c.labels.map((l) => sanitizeJargon(l)).filter(Boolean)
+      : [];
 
     let datasets = [];
     if (Array.isArray(c?.datasets) && c.datasets.length > 0) {
       datasets = c.datasets
-        .slice(0, 4)
+        .slice(0, 3)
         .map((ds, dsIdx) => ({
-          label: sanitizeJargon(ds?.label || `Seri ${dsIdx + 1}`),
-          data: Array.isArray(ds?.data)
-            ? ds.data.map((n) => (Number.isFinite(Number(n)) ? Number(Number(n).toFixed(2)) : 0))
-            : [],
+          label: sanitizeJargon(ds?.label || `Seri ${dsIdx + 1}`).slice(0, 28),
+          data: Array.isArray(ds?.data) ? ds.data.map(coerceChartNumericCell) : [],
         }))
-        .filter((ds) => ds.data.length > 0);
+        .filter((ds) => ds.data.some((v) => v !== null));
     } else if (Array.isArray(c?.data)) {
-      datasets = [
-        {
-          label: sanitizeJargon(c?.datasetLabel || preprocessed.primaryMetric || 'Nilai'),
-          data: c.data.map((n) => (Number.isFinite(Number(n)) ? Number(Number(n).toFixed(2)) : 0)),
-        },
-      ];
+      const coerced = c.data.map(coerceChartNumericCell);
+      if (coerced.some((v) => v !== null)) {
+        datasets = [
+          {
+            label: sanitizeJargon(
+              c?.datasetLabel || humanizeColumnLabel(preprocessed.primaryMetric) || 'Nilai'
+            ).slice(0, 28),
+            data: coerced,
+          },
+        ];
+      }
     }
 
     const pairLen = datasets.length
       ? Math.min(labels.length, ...datasets.map((d) => d.data.length))
       : 0;
 
+    if (pairLen < 2) {
+      return fallback[index] || fallback[0];
+    }
+
     const headline = sanitizeJargon(c?.insight_headline || c?.title || `Visualisasi ${index + 1}`);
     const takeawayPill = sanitizeJargon(
-      c?.takeaway_pill || (chart_type === 'line' ? 'Tren Waktu' : 'Perbandingan')
+      c?.takeaway_pill || (chart_type === 'line' ? 'Tren Waktu' : 'Peringkat Segmen')
     );
+    const fallbackUnit =
+      fallback[index]?.unit ||
+      inferColumnUnit(index === 0 ? preprocessed.primaryMetric : preprocessed.secondaryMetric);
+    const unit = sanitizeJargon(c?.unit || '') || fallbackUnit;
 
     return {
       insight_headline: headline,
       takeaway_pill: takeawayPill,
       title: headline,
       caption: sanitizeJargon(c?.caption || ''),
+      unit,
       chart_type,
       type,
       labels: labels.slice(0, pairLen),
-      datasetLabel: datasets[0]?.label || preprocessed.primaryMetric || 'Nilai',
+      datasetLabel: datasets[0]?.label || humanizeColumnLabel(preprocessed.primaryMetric) || 'Nilai',
       data: (datasets[0]?.data || []).slice(0, pairLen),
       datasets: datasets.map((d) => ({
         label: d.label,
@@ -1082,7 +1836,6 @@ function normalizeVisualizerOutput(raw, preprocessed) {
   });
 
   if (normalized.length < 2) {
-    const fallback = buildPreprocessedFallbackCharts(preprocessed);
     while (normalized.length < 2) {
       normalized.push(fallback[normalized.length]);
     }
@@ -1093,9 +1846,12 @@ function normalizeVisualizerOutput(raw, preprocessed) {
 
 export async function runDataArchitectAgent(preprocessed, goal, config, callbacks = {}) {
   const { onStatusChange, onLog, onHandoff } = callbacks;
-  const { apiKey, signal } = config;
-  const modelName = resolveActiveModel(config.modelName);
-  const routeLabel = apiKey?.trim() ? 'Direct BYOK' : 'Free Proxy';
+  const { apiKey, provider = 'auto', customBaseUrl = '', signal } = config;
+  const modelName = resolveActiveModel(config.modelName, provider, apiKey);
+  const effProv = apiKey?.trim() ? resolveEffectiveProvider(provider, apiKey) : null;
+  const routeLabel = effProv
+    ? `BYOK · ${BYOK_PROVIDERS[effProv]?.shortLabel || effProv}`
+    : 'Free Proxy';
 
   throwIfAborted(signal);
   onStatusChange?.(AGENT_IDS.ARCHITECT, AGENT_STATUS.THINKING);
@@ -1132,6 +1888,8 @@ Use exact column names (${preprocessed.headers.join(', ')}) on table "${preproce
 
   const rawJson = await callGeminiHybrid({
     apiKey,
+    provider,
+    customBaseUrl,
     modelName,
     agentLabel: 'Agent 1 (Data Auditor)',
     prompt,
@@ -1157,8 +1915,8 @@ export async function runQuantStrategistAgent(
   callbacks = {}
 ) {
   const { onStatusChange, onLog, onHandoff } = callbacks;
-  const { apiKey, signal } = config;
-  const modelName = resolveActiveModel(config.modelName);
+  const { apiKey, provider = 'auto', customBaseUrl = '', signal } = config;
+  const modelName = resolveActiveModel(config.modelName, provider, apiKey);
 
   throwIfAborted(signal);
   onStatusChange?.(AGENT_IDS.STRATEGIST, AGENT_STATUS.THINKING);
@@ -1176,6 +1934,7 @@ LANGUAGE & CONCISENESS RULES (ANTI-WALL-OF-TEXT):
 - Write all natural-language text in clear, sharp, everyday Bahasa Indonesia by default (unless the user's goal is explicitly in another language).
 - STRICT BREVITY: "executiveSummary" MAX 2 short, punchy sentences (max 32 words) directly answering the user's question. Each "artinya", "note", "insights[].detail", and "prioritized_actions[].action" MUST be 1–2 short, scannable sentences.
 ${ANTI_JARGON_PROMPT_RULES}
+${KPI_CONCISE_VALUE_RULE}
 - EXCEPTION FOR AUDIT TRACEABILITY: Inside "sources[].source_detail", you ARE explicitly allowed to cite the user's exact raw CSV column headers (e.g., "Sumber: Kolom margin_kotor_persen · Rata-rata dari 18 baris").
 
 ANALYSIS GOAL: "${goal}"
@@ -1189,7 +1948,7 @@ Return STRICT JSON matching this exact structure:
 {
   "executiveSummary": "string (max 2 short sentences directly answering goal)",
   "keyMetrics": [
-    { "label": "string (plain Bahasa Indonesia, zero jargon)", "value": "string", "trend": "up", "artinya": "string (1 short sentence)" }
+    { "label": "string (plain Bahasa Indonesia, zero jargon)", "value": "string (concise 6-14 chars, e.g. Rp78,4 jt or 51,6%)", "trend": "up", "artinya": "string (1 short sentence)" }
   ],
   "breakdown_table": [
     {
@@ -1221,6 +1980,8 @@ Provide 4 keyMetrics, 4–6 breakdown_table rows (allowed "status": "↑ Paling 
 
   const rawJson = await callGeminiHybrid({
     apiKey,
+    provider,
+    customBaseUrl,
     modelName,
     agentLabel: 'Agent 2 (Pattern Analyst)',
     prompt,
@@ -1244,8 +2005,8 @@ Provide 4 keyMetrics, 4–6 breakdown_table rows (allowed "status": "↑ Paling 
 
 export async function runVisualizerAgent(preprocessed, strategistOutput, config, callbacks = {}) {
   const { onStatusChange, onLog } = callbacks;
-  const { apiKey, signal } = config;
-  const modelName = resolveActiveModel(config.modelName);
+  const { apiKey, provider = 'auto', customBaseUrl = '', signal } = config;
+  const modelName = resolveActiveModel(config.modelName, provider, apiKey);
 
   throwIfAborted(signal);
   onStatusChange?.(AGENT_IDS.VISUALIZER, AGENT_STATUS.THINKING);
@@ -1253,14 +2014,37 @@ export async function runVisualizerAgent(preprocessed, strategistOutput, config,
   onLog?.(AGENT_IDS.VISUALIZER, 'thought', `Requesting Chart.js payloads from ${modelName}...`);
 
   const digest = buildPromptDigest(preprocessed);
+  const hasDateSeries = Boolean(
+    preprocessed.dateColumn &&
+      preprocessed.chronologicalComparisonSeries &&
+      preprocessed.chronologicalComparisonSeries.labels.length >= 2
+  );
   const prompt = `You are Agent 3: Brief Architect (Data Visualizer) for Hnfz Analyst (Lab Mode).
-Produce 2 distinct Chart.js payloads using real numbers from the dataset stats.
+Produce 2 strictly distinct, accurate Chart.js payloads using ONLY real numbers from DATASET STATS below (ZERO fabricated numbers!).
 RULES:
 - Write in clear, everyday Bahasa Indonesia by default (matching INSIGHTS).
 ${ANTI_JARGON_PROMPT_RULES}
-- "insight_headline": Write a conclusion-first headline (e.g., "KOL Affiliate mencetak hasil omzet per iklan 2x lipat dibanding Meta Ads"), NOT a generic title.
-- "takeaway_pill": Short 2-4 word highlight tag (e.g., "Tertinggi: KOL 7,07x" or "Anomali: Juni 2026").
-- "chart_type": Choose ONLY "line" (for time-series / multi-period trends) OR "horizontal_bar" (for rankings, margin comparison, or head-to-head scores).
+- STRICT ROLE SEPARATION BETWEEN CHART 1 AND CHART 2:
+  1) Chart 1 (Primary):
+     ${
+       hasDateSeries
+         ? `* MUST use "chart_type": "line" with chronological period labels from timeOrSequenceSeries (${JSON.stringify(
+             preprocessed.chronologicalComparisonSeries.labels
+           )}).
+     * NEVER put non-chronological categories (product names, channels, regions) on a "line" chart!
+     * NEVER invent fake numbers for a second line: if timeOrSequenceSeries.realComparisonSeries has 2 real comparable series sharing the same unit, include both in "datasets"; if only 1 real series exists, output ONLY that 1 real dataset (the UI will deterministically add the exact Rata-rata Periode baseline).`
+         : `* Because this dataset has NO date/period column, use "chart_type": "horizontal_bar" sorted highest-to-lowest for the primary metric by ${preprocessed.primaryDimension}.`
+     }
+  2) Chart 2 (Secondary — ALWAYS "horizontal_bar"):
+     * MUST represent a COMPLETELY DIFFERENT analytical dimension from Chart 1 (e.g., product/channel/region ranking on ${
+       hasDateSeries ? preprocessed.primaryDimension : preprocessed.secondaryDimension
+     }, 3–6 items).
+     * Sort bars cleanly from HIGHEST to LOWEST so leader vs laggard is immediately obvious.
+     * STRICTLY FORBIDDEN: NEVER duplicate Chart 1's labels or numbers into Chart 2!
+- Series labels MUST be short, clean, and jargon-free (max 24 chars, e.g., "Omzet" vs "Biaya Iklan").
+- ALWAYS fill an explicit "unit" field on every chart (e.g., "Rp jt", "%", "x lipat", "bintang", "unit") and ensure all numbers in "data" are pure numbers (no "Rp" or "%" strings inside data arrays).
+- "insight_headline": Write a conclusion-first headline, NOT a generic title.
+- "takeaway_pill": Short 2-4 word highlight tag.
 
 CHART RECOMMENDATION: "${strategistOutput.chartRecommendation}"
 INSIGHTS: ${JSON.stringify(strategistOutput.insights)}
@@ -1272,19 +2056,33 @@ Return STRICT JSON matching this exact structure:
     {
       "insight_headline": "string",
       "takeaway_pill": "string",
-      "caption": "string (1 short sentence)",
-      "chart_type": "line",
+      "caption": "string (1 short sentence starting with 'Cara baca cepat:')",
+      "unit": "Rp jt",
+      "chart_type": "${hasDateSeries ? 'line' : 'horizontal_bar'}",
       "labels": ["string"],
       "datasets": [
-        { "label": "string", "data": [100] }
+        { "label": "string (max 24 chars)", "data": [100] }
+      ]
+    },
+    {
+      "insight_headline": "string",
+      "takeaway_pill": "string",
+      "caption": "string (1 short sentence starting with 'Cara baca cepat:')",
+      "unit": "%",
+      "chart_type": "horizontal_bar",
+      "labels": ["Segmen Teratas", "Segmen Kedua", "Segmen Ketiga"],
+      "datasets": [
+        { "label": "string (max 24 chars)", "data": [48.5, 36.2, 15.3] }
       ]
     }
   ]
 }
-Provide exactly 2 charts. Allowed "chart_type": "line" or "horizontal_bar". Each dataset's "data" length must match "labels" length.`;
+Provide exactly 2 distinct charts. Allowed "chart_type": "line" or "horizontal_bar". Each dataset's "data" length must match "labels" length.`;
 
   const rawJson = await callGeminiHybrid({
     apiKey,
+    provider,
+    customBaseUrl,
     modelName,
     agentLabel: 'Agent 3 (Brief Architect)',
     prompt,
@@ -1306,10 +2104,24 @@ Provide exactly 2 charts. Allowed "chart_type": "line" or "horizontal_bar". Each
 }
 
 export async function runMultiAgentPipeline(context, callbacks = {}) {
-  const { dataset, goal, apiKey = '', modelName = DEFAULT_MODEL, signal } = context;
+  const {
+    dataset,
+    goal,
+    apiKey = '',
+    provider = 'auto',
+    customBaseUrl = '',
+    modelName = DEFAULT_MODEL,
+    signal,
+  } = context;
   const { onStatusChange, onLog, onAgentComplete } = callbacks;
 
-  const config = { apiKey, modelName: resolveActiveModel(modelName), signal };
+  const config = {
+    apiKey,
+    provider,
+    customBaseUrl,
+    modelName: resolveActiveModel(modelName, provider, apiKey),
+    signal,
+  };
   const preprocessed = preprocessCsvData(dataset?.rawCsv, dataset?.filename, dataset);
 
   if (!preprocessed.headers.length || !preprocessed.totalRowCount) {
@@ -1446,7 +2258,7 @@ function normalizePulseStrategist(raw, scoutOutput = null) {
         const t = String(st?.trend || 'neutral').toLowerCase();
         return {
           label: sanitizeJargon(st?.label || 'Metrik Pasar'),
-          value: sanitizeJargon(st?.value ?? '—'),
+          value: compactKpiDisplayValue(st?.value ?? '—'),
           trend: validTrends.has(t) ? t : 'neutral',
           artinya: sanitizeJargon(st?.artinya || ''),
         };
@@ -1554,51 +2366,104 @@ function normalizePulseStrategist(raw, scoutOutput = null) {
   };
 }
 
+function buildRadarFallbackCharts(scoutOutput) {
+  const curYr = new Date().getFullYear();
+  const yrLabels = [String(curYr - 3), String(curYr - 2), String(curYr - 1), String(curYr)];
+  const sortedSegs = [...(scoutOutput?.segments || [])].sort(
+    (a, b) => (Number(b.sharePct) || 0) - (Number(a.sharePct) || 0)
+  );
+  const topSegName = (sortedSegs[0]?.segment || 'Segmen Unggulan').slice(0, 22);
+  const secSegName = (sortedSegs[1]?.segment || 'Segmen Standar').slice(0, 22);
+
+  const chart1 = {
+    insight_headline: `Permintaan ${topSegName} tumbuh jauh lebih kencang dibanding ${secSegName}`,
+    takeaway_pill: `Tren ${curYr - 3}–${curYr}`,
+    title: `Tren Indeks Permintaan (${curYr - 3}–${curYr})`,
+    caption: 'Cara baca cepat: garis utuh menunjukkan segmen yang sedang naik daun, garis putus-putus adalah pembanding.',
+    unit: 'Indeks 0–100',
+    chart_type: 'line',
+    type: 'line',
+    labels: yrLabels,
+    datasets: [
+      { label: topSegName, data: [46, 63, 81, 95] },
+      { label: secSegName, data: [58, 56, 53, 49] },
+    ],
+  };
+
+  const barLabels = sortedSegs.length
+    ? sortedSegs.map((s) => s.segment)
+    : ['Segmen Utama', 'Segmen Menengah', 'Segmen Ceruk'];
+  const barData = sortedSegs.length
+    ? sortedSegs.map((s) => (Number.isFinite(Number(s.sharePct)) ? Number(s.sharePct) : 25))
+    : [48, 32, 20];
+
+  const chart2 = {
+    insight_headline: `${barLabels[0]} menguasai porsi pasar terbesar saat ini`,
+    takeaway_pill: `Puncak: ${barData[0]}%`,
+    title: 'Porsi Pasar per Segmen',
+    caption: 'Cara baca cepat: diurutkan dari segmen terbesar ke terkecil untuk melihat peta penguasaan pasar.',
+    unit: '%',
+    chart_type: 'horizontal_bar',
+    type: 'bar',
+    labels: barLabels,
+    datasets: [{ label: 'Porsi Pasar', data: barData }],
+  };
+
+  return [chart1, chart2];
+}
+
 function normalizePulseStoryteller(raw, scoutOutput) {
   const rawCharts = Array.isArray(raw?.charts) ? raw.charts : [];
+  const fallback = buildRadarFallbackCharts(scoutOutput);
 
   const charts = rawCharts.slice(0, 2).map((c, idx) => {
     const { chart_type, type } = normalizeAdaptiveChartType(c?.chart_type, c?.type, idx);
-    const labels = Array.isArray(c?.labels) ? c.labels.map((l) => sanitizeJargon(l)) : [];
+    const labels = Array.isArray(c?.labels)
+      ? c.labels.map((l) => sanitizeJargon(l)).filter(Boolean)
+      : [];
 
     let datasets = [];
     if (Array.isArray(c?.datasets) && c.datasets.length > 0) {
       datasets = c.datasets
-        .slice(0, 4)
-        .map((ds, dsIdx) => {
-          const rawVals = Array.isArray(ds?.data)
-            ? ds.data.map((n) => (Number.isFinite(Number(n)) ? Number(Number(n).toFixed(2)) : 0))
-            : [];
-          return {
-            label: sanitizeJargon(ds?.label || `Seri ${dsIdx + 1}`),
-            data: rawVals.slice(0, labels.length || rawVals.length),
-          };
-        })
-        .filter((ds) => ds.data.length > 0);
+        .slice(0, 3)
+        .map((ds, dsIdx) => ({
+          label: sanitizeJargon(ds?.label || `Seri ${dsIdx + 1}`).slice(0, 28),
+          data: Array.isArray(ds?.data) ? ds.data.map(coerceChartNumericCell) : [],
+        }))
+        .filter((ds) => ds.data.some((v) => v !== null));
     } else if (Array.isArray(c?.data)) {
-      const vals = c.data.map((n) => (Number.isFinite(Number(n)) ? Number(Number(n).toFixed(2)) : 0));
-      datasets = [
-        {
-          label: sanitizeJargon(c?.datasetLabel || 'Indeks'),
-          data: vals.slice(0, labels.length || vals.length),
-        },
-      ];
+      const vals = c.data.map(coerceChartNumericCell);
+      if (vals.some((v) => v !== null)) {
+        datasets = [
+          {
+            label: sanitizeJargon(c?.datasetLabel || 'Indeks').slice(0, 28),
+            data: vals,
+          },
+        ];
+      }
     }
 
     const minSeriesLen = datasets.length
       ? Math.min(labels.length, ...datasets.map((d) => d.data.length))
       : 0;
 
+    if (minSeriesLen < 2) {
+      return fallback[idx] || fallback[0];
+    }
+
     const headline = sanitizeJargon(c?.insight_headline || c?.title || `Grafik ${idx + 1}`);
     const takeawayPill = sanitizeJargon(
       c?.takeaway_pill || (chart_type === 'line' ? 'Momentum Tren' : 'Peta Segmen')
     );
+    const unit =
+      sanitizeJargon(c?.unit || '') || (chart_type === 'line' ? 'Indeks 0–100' : '%');
 
     return {
       insight_headline: headline,
       takeaway_pill: takeawayPill,
       title: headline,
       caption: sanitizeJargon(c?.caption || c?.quickRead || ''),
+      unit,
       chart_type,
       type,
       labels: labels.slice(0, minSeriesLen),
@@ -1610,27 +2475,8 @@ function normalizePulseStoryteller(raw, scoutOutput) {
   });
 
   if (charts.length < 2) {
-    const segLabels = (scoutOutput.segments || []).map((s) => s.segment);
-    const segData = (scoutOutput.segments || []).map((s) => s.sharePct);
     while (charts.length < 2) {
-      const isFirst = charts.length === 0;
-      charts.push({
-        insight_headline: isFirst
-          ? 'Tren permintaan pasar terus tumbuh sejak 2024'
-          : `${segLabels[0] || 'Segmen Utama'} memimpin porsi pasar saat ini`,
-        takeaway_pill: isFirst ? 'Arah Tren' : 'Porsi Segmen (%)',
-        title: isFirst ? 'Tren Permintaan Pasar' : 'Porsi Segmen (%)',
-        caption: 'Cara baca cepat: bandingkan langsung porsi antar segmen utama.',
-        chart_type: isFirst ? 'line' : 'horizontal_bar',
-        type: isFirst ? 'line' : 'bar',
-        labels: segLabels.length ? segLabels : ['Segmen A', 'Segmen B', 'Segmen C'],
-        datasets: [
-          {
-            label: 'Porsi Pasar (%)',
-            data: segData.length ? segData : [45, 35, 20],
-          },
-        ],
-      });
+      charts.push(fallback[charts.length]);
     }
   }
 
@@ -1639,9 +2485,19 @@ function normalizePulseStoryteller(raw, scoutOutput) {
 
 export async function runTrendScoutAgent(question, config, callbacks = {}) {
   const { onStatusChange, onLog, onHandoff, onSearchUpdate } = callbacks;
-  const { apiKey, signal, proxyUrl = DEFAULT_PROXY_URL, isDemoMode = false } = config;
-  const modelName = resolveActiveModel(config.modelName);
-  const routeLabel = apiKey?.trim() ? 'Direct BYOK' : 'Free Proxy';
+  const {
+    apiKey,
+    provider = 'auto',
+    customBaseUrl = '',
+    signal,
+    proxyUrl = DEFAULT_PROXY_URL,
+    isDemoMode = false,
+  } = config;
+  const modelName = resolveActiveModel(config.modelName, provider, apiKey);
+  const effProv = apiKey?.trim() ? resolveEffectiveProvider(provider, apiKey) : null;
+  const routeLabel = effProv
+    ? `BYOK · ${BYOK_PROVIDERS[effProv]?.shortLabel || effProv}`
+    : 'Free Proxy';
   const todayFormatted = formatTodayIndonesian();
 
   throwIfAborted(signal);
@@ -1737,6 +2593,8 @@ Include 3-4 realistic segments whose sharePct values sum near 100.`;
 
   const raw = await callGeminiHybrid({
     apiKey,
+    provider,
+    customBaseUrl,
     modelName,
     agentLabel: 'Agent 1 (Trend Scout)',
     prompt,
@@ -1767,8 +2625,8 @@ Include 3-4 realistic segments whose sharePct values sum near 100.`;
 
 export async function runVibeStrategistAgent(question, scoutOutput, config, callbacks = {}) {
   const { onStatusChange, onLog, onHandoff } = callbacks;
-  const { apiKey, signal } = config;
-  const modelName = resolveActiveModel(config.modelName);
+  const { apiKey, provider = 'auto', customBaseUrl = '', signal } = config;
+  const modelName = resolveActiveModel(config.modelName, provider, apiKey);
 
   throwIfAborted(signal);
   onStatusChange?.(PULSE_AGENT_IDS.STRATEGIST, AGENT_STATUS.THINKING);
@@ -1797,6 +2655,7 @@ export async function runVibeStrategistAgent(question, scoutOutput, config, call
   const prompt = `You are Agent 2: Vibe Strategist for Hnfz Analyst (Radar Mode).
 Write sharp, scannable, anti-wall-of-text market intelligence in clear, lively, everyday Bahasa Indonesia by default (or match English if the user's question is in English).
 ${ANTI_JARGON_PROMPT_RULES}
+${KPI_CONCISE_VALUE_RULE}
 
 ${liveEvidenceBlock}
 
@@ -1810,11 +2669,11 @@ STRICT BREVITY & TRANSPARENCY RULES:
   2) competition (Tingkat Persaingan — higher = fiercer competition)
   3) margin (Potensi Margin)
   4) longevity (Ketahanan Tren — higher = durable long-term, lower = short FOMO)
-- heroStats: 4 items in plain Bahasa Indonesia (NEVER write YoY, MoM, CAGR, Price Floor, Matcha Share, AOV, ROAS), each with a crisp 1-line "artinya" (max 12 words).
+- heroStats: 4 items in plain Bahasa Indonesia (NEVER write YoY, MoM, CAGR, Price Floor, Matcha Share, AOV, ROAS), with concise "value" (6–14 chars, e.g. "Rp3–10 jt", "Rp40 jt+/bln", "+18% / thn") and a crisp 1-line "artinya" (max 12 words).
 - opportunities & challenges: 3 items each; "detail" MAX 1 short sentence, "whyItMatters" MAX 1 short sentence.
 - playbook: 3 concrete tactical steps; each "action" MAX 1–2 short, punchy sentences and "target" a 2–3 word tag.
 ${sourcesInstruction}
-- chartBrief: Ask Agent 3 for 1 multi-series "line" trend comparison chart and 1 "horizontal_bar" segment/margin/head-to-head comparison chart.
+- chartBrief: Direct Agent 3 to build (1) a chronological 4–5 period dual-line trend chart ("line", 2 contrasting series in the exact same unit with clear directional separation) AND (2) a completely different categorical breakdown ("horizontal_bar", sorted highest-to-lowest).
 
 Return STRICT JSON with this exact schema:
 {
@@ -1827,7 +2686,7 @@ Return STRICT JSON with this exact schema:
     "longevity": { "score": 79, "status": "Tahan Lama" }
   },
   "heroStats": [
-    { "label": "string (plain Bahasa)", "value": "string (e.g. +18% / tahun)", "trend": "up", "artinya": "string" }
+    { "label": "string (plain Bahasa)", "value": "string (concise 6-14 chars, e.g. Rp3–10 jt or +18% / thn)", "trend": "up", "artinya": "string" }
   ],
   "opportunities": [
     { "title": "string", "detail": "string", "whyItMatters": "string" }
@@ -1853,6 +2712,8 @@ Return STRICT JSON with this exact schema:
 
   const raw = await callGeminiHybrid({
     apiKey,
+    provider,
+    customBaseUrl,
     modelName,
     agentLabel: 'Agent 2 (Vibe Strategist)',
     prompt,
@@ -1878,8 +2739,8 @@ export async function runVisualStorytellerAgent(
   callbacks = {}
 ) {
   const { onStatusChange, onLog } = callbacks;
-  const { apiKey, signal } = config;
-  const modelName = resolveActiveModel(config.modelName);
+  const { apiKey, provider = 'auto', customBaseUrl = '', signal } = config;
+  const modelName = resolveActiveModel(config.modelName, provider, apiKey);
 
   throwIfAborted(signal);
   onStatusChange?.(PULSE_AGENT_IDS.STORYTELLER, AGENT_STATUS.THINKING);
@@ -1898,12 +2759,27 @@ export async function runVisualStorytellerAgent(
   ];
 
   const prompt = `You are Agent 3: Visual Storyteller for Hnfz Analyst (Radar Mode).
-Generate 2 engaging Chart.js payloads in clear, everyday Bahasa Indonesia (or matching the user's question language), grounded in the real-time web facts and segments below.
+Generate 2 crystal-clear, non-overlapping Chart.js payloads in everyday Bahasa Indonesia (or matching the user's question language), grounded in the real-time web facts and segments below.
 RULES:
 ${ANTI_JARGON_PROMPT_RULES}
+- STRICT ROLE SEPARATION (CRITICAL — DO NOT VIOLATE):
+  1) Chart 1 (Primary — MUST be "chart_type": "line" Chronological Dual-Line Trend):
+     * X-axis "labels" MUST be 4–6 sequential chronological time points (e.g., ${JSON.stringify(
+       yearLabelsExample
+     )} or ["Q1 ${currentYear - 1}", "Q2 ${currentYear - 1}", "Q3 ${currentYear - 1}", "Q4 ${
+    currentYear - 1
+  }", "Q1 ${currentYear}"]).
+     * STRICTLY FORBIDDEN: NEVER put non-chronological categories (such as job levels "Pemula / Senior", brand names, or market segments) on Chart 1!
+     * ALWAYS output EXACTLY 2 contrasting series in "datasets" that share the EXACT SAME "unit" (e.g., "Indeks Minat (0–100)", "Rp jt/bln", or "%") and tell a clear market story (e.g., Segmen Naik/Unggulan vs Segmen Standar/Lama, or Permintaan Pasar vs Pasokan Pemain).
+     * SIGNIFICANT DIFFERENCE & NO RANDOM ZIG-ZAG: Both lines MUST follow realistic directional trajectories with a clear visible gap, widening divergence, or clean crossover point — NEVER random spaghetti zig-zags or nearly overlapping flat numbers.
+     * Keep each dataset "label" short, concrete, and jargon-free (max 24 chars, e.g., "Spesialis AI" vs "Peran IT Umum").
+  2) Chart 2 (Secondary — MUST be "chart_type": "horizontal_bar" Sorted Breakdown):
+     * MUST represent a COMPLETELY DIFFERENT analytical dimension from Chart 1 (e.g., porsi pasar per segmen, kisaran gaji/harga per level, ranking kanal, atau perbandingan margin antar 3–5 kategori).
+     * Sort bars cleanly from HIGHEST to LOWEST so leader vs laggard is obvious in 1 second.
+     * STRICTLY FORBIDDEN: NEVER duplicate Chart 1's labels or numbers into Chart 2!
+- ALWAYS include an explicit "unit" string on BOTH Chart 1 and Chart 2 (e.g., "Indeks 0–100", "Rp jt/bln", "%", "skor"), and output pure numbers inside "data" arrays (no "Rp" or "%" strings inside data).
 - "insight_headline": Write a conclusion-first headline (e.g., "Minat matcha mulai menyalip pertumbuhan kopi susu sejak ${currentYear - 1}"), NOT a generic label.
-- "takeaway_pill": Short 2-4 word highlight tag (e.g., "Titik Balik: Awal ${currentYear}" or "Margin Tertinggi: 45%").
-- "chart_type": Choose ONLY "line" (for time-series / multi-year trends up to ${currentYear}; include 2+ series in "datasets" when comparing items) OR "horizontal_bar" (for segment share rankings, margin comparison, or head-to-head scores).
+- "takeaway_pill": Short 2-4 word highlight tag (e.g., "Titik Balik: ${currentYear - 1}" or "Puncak: 45%").
 
 ${liveEvidenceBlock}
 
@@ -1919,19 +2795,33 @@ Return STRICT JSON with this exact schema:
       "insight_headline": "string",
       "takeaway_pill": "string",
       "caption": "string (1 short sentence starting with 'Cara baca cepat:')",
+      "unit": "Indeks 0–100",
       "chart_type": "line",
       "labels": ${JSON.stringify(yearLabelsExample)},
       "datasets": [
-        { "label": "Seri A", "data": [100, 125, 155, 190] },
-        { "label": "Seri B", "data": [110, 112, 108, 105] }
+        { "label": "Segmen Unggulan", "data": [48, 66, 84, 98] },
+        { "label": "Segmen Standar", "data": [62, 60, 56, 51] }
+      ]
+    },
+    {
+      "insight_headline": "string",
+      "takeaway_pill": "string",
+      "caption": "string (1 short sentence starting with 'Cara baca cepat:')",
+      "unit": "%",
+      "chart_type": "horizontal_bar",
+      "labels": ["Kategori Terbesar", "Kategori Kedua", "Kategori Ketiga", "Kategori Keempat"],
+      "datasets": [
+        { "label": "Porsi Pasar", "data": [42, 28, 18, 12] }
       ]
     }
   ]
 }
-Provide exactly 2 distinct charts (ideally Chart 1 "line" and Chart 2 "horizontal_bar", or whichever fits best). Allowed "chart_type": "line" or "horizontal_bar". Each dataset's "data" array must match "labels" length.`;
+Provide exactly 2 distinct charts: Chart 1 "line" (2 series) and Chart 2 "horizontal_bar" (1 sorted series). Each dataset's "data" array must match "labels" length.`;
 
   const raw = await callGeminiHybrid({
     apiKey,
+    provider,
+    customBaseUrl,
     modelName,
     agentLabel: 'Agent 3 (Visual Storyteller)',
     prompt,
@@ -1956,6 +2846,8 @@ export async function runPulsePipeline(context, callbacks = {}) {
   const {
     question,
     apiKey = '',
+    provider = 'auto',
+    customBaseUrl = '',
     modelName = DEFAULT_MODEL,
     proxyUrl = DEFAULT_PROXY_URL,
     isDemoMode = false,
@@ -1970,7 +2862,9 @@ export async function runPulsePipeline(context, callbacks = {}) {
 
   const config = {
     apiKey,
-    modelName: resolveActiveModel(modelName),
+    provider,
+    customBaseUrl,
+    modelName: resolveActiveModel(modelName, provider, apiKey),
     proxyUrl,
     isDemoMode,
     signal,

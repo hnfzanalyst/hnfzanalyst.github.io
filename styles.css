@@ -1,3 +1,9 @@
+/*!
+ * Hnfz Analyst™ — Copyright (c) 2026 T. Hanif A. All Rights Reserved.
+ * Unauthorized copying, cloning, or redistribution is strictly prohibited.
+ * Official site: https://hnfzanalyst.github.io
+ */
+
 :root {
   --ease-silk: cubic-bezier(0.16, 1, 0.3, 1);
 
@@ -2204,6 +2210,591 @@ body[data-mode="studio"] .loading-progress-fill {
   animation: stepperSweep 1.35s ease-in-out infinite;
 }
 
+/* =========================================================
+   V2.4 Signature Hero Badges, Zero-Truncation KPI Grid,
+   Universal BYOK Settings Pills, Legal Footer & Host Guard
+   ========================================================= */
+
+/* 1. Zero-Truncation 4-Card KPI Grid (Radar & Lab) */
+.kpi-cards-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+@media (min-width: 400px) and (max-width: 599.98px) {
+  .kpi-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+}
+
+@media (min-width: 600px) and (max-width: 1079.98px) {
+  .kpi-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.875rem;
+  }
+}
+
+@media (min-width: 1080px) {
+  .kpi-cards-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.875rem;
+  }
+}
+
+.kpi-card-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.55rem;
+  min-width: 0;
+  padding: 14px 16px;
+}
+
+@media (min-width: 1080px) {
+  .kpi-card-box {
+    padding: 16px 18px;
+  }
+}
+
+.kpi-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kpi-card-label {
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: normal;
+  line-height: 1.3;
+}
+
+.kpi-metric-val,
+.pulse-metric-value {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: break-word;
+  word-break: normal;
+  text-wrap: balance;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  min-width: 0;
+  margin: 0;
+}
+
+.kpi-val--lg {
+  font-size: clamp(1.3rem, 2vw, 1.6rem);
+}
+
+.kpi-val--md {
+  font-size: clamp(1.08rem, 1.45vw, 1.3rem);
+}
+
+.kpi-val--sm {
+  font-size: clamp(0.95rem, 1.15vw, 1.12rem);
+}
+
+/* 2. Creative Signature Hero Badges (Radar & Lab) */
+.sig-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 3px 11px 3px 4px;
+  border-radius: 9999px;
+  max-width: calc(100vw - 32px);
+  white-space: nowrap;
+  user-select: none;
+  transition:
+    transform 200ms var(--ease-silk),
+    box-shadow 200ms var(--ease-silk),
+    border-color 200ms var(--ease-silk);
+}
+
+.sig-badge__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8.5px 3px 6.5px;
+  border-radius: 9999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.sig-badge__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  line-height: 1.1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  min-width: 0;
+}
+
+/* Radar Two-Tone Capsule Badge (Editorial Light Bento) */
+body[data-mode="pulse"] .sig-badge--radar {
+  background-image: linear-gradient(180deg, #E8FCA8 0%, #D9F99D 100%);
+  border: 1.5px solid #0F172A;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    2.5px 2.5px 0 0 #0F172A;
+  color: #0F172A;
+}
+
+body[data-mode="pulse"] .sig-badge--radar:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    2.5px 3.5px 0 0 #0F172A;
+}
+
+body[data-mode="pulse"] .sig-badge__chip--radar {
+  background-color: #2546F0;
+  color: #FFFFFF;
+  border: 1px solid #0F172A;
+  font-family: 'Space Mono', ui-monospace, monospace;
+}
+
+body[data-mode="pulse"] .sig-badge__label--radar {
+  color: #0F172A;
+  font-family: 'Space Mono', ui-monospace, monospace;
+  font-weight: 700;
+}
+
+.sig-badge__dot {
+  width: 5.5px;
+  height: 5.5px;
+  border-radius: 9999px;
+  background-color: #2546F0;
+  box-shadow: 0 0 0 1.5px rgba(37, 70, 240, 0.22);
+  flex-shrink: 0;
+}
+
+.sig-radar-svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.sig-radar-sweep {
+  transform-origin: 8px 8px;
+  animation: sigRadarSweep 3.2s linear infinite;
+}
+
+.sig-radar-blip {
+  animation: sigRadarBlip 1.8s ease-in-out infinite;
+}
+
+@keyframes sigRadarSweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sigRadarBlip {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  45% {
+    opacity: 1;
+  }
+}
+
+/* Lab Precision Dark-Glass Telemetry Badge (Studio Mode) */
+body[data-mode="studio"] .sig-badge--lab {
+  position: relative;
+  overflow: hidden;
+  background-color: rgba(17, 24, 39, 0.85);
+  border: 1px solid rgba(190, 242, 100, 0.32);
+  box-shadow: 0 0 20px rgba(37, 70, 240, 0.18);
+  color: #F1F5F9;
+}
+
+body[data-mode="studio"] .sig-badge--lab:hover {
+  transform: translateY(-1px);
+  border-color: rgba(190, 242, 100, 0.48);
+}
+
+body[data-mode="studio"] .sig-badge--lab::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -65%;
+  width: 50%;
+  background: linear-gradient(
+    115deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.09) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+  animation: sigLabShimmer 5s ease-in-out infinite;
+}
+
+@keyframes sigLabShimmer {
+  0%,
+  72% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(460%);
+  }
+}
+
+body[data-mode="studio"] .sig-badge__chip--lab {
+  position: relative;
+  z-index: 1;
+  background: linear-gradient(135deg, rgba(37, 70, 240, 0.32) 0%, rgba(190, 242, 100, 0.14) 100%);
+  border: 1px solid rgba(190, 242, 100, 0.42);
+  color: #BEF264;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+body[data-mode="studio"] .sig-badge__label--lab {
+  position: relative;
+  z-index: 1;
+  color: #E2E8F0;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-weight: 600;
+  padding-right: 2px;
+}
+
+.sig-lab-svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.sig-lab-bar {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: sigLabEqualizer 1.35s ease-in-out infinite;
+}
+
+.sig-lab-bar--1 {
+  animation-delay: 0ms;
+}
+
+.sig-lab-bar--2 {
+  animation-delay: 220ms;
+}
+
+.sig-lab-bar--3 {
+  animation-delay: 440ms;
+}
+
+@keyframes sigLabEqualizer {
+  0%,
+  100% {
+    transform: scaleY(0.52);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@media (max-width: 420px) {
+  .sig-badge {
+    gap: 0.38rem;
+    padding: 2.5px 9px 2.5px 3.5px;
+  }
+
+  .sig-badge__chip {
+    padding: 2.5px 7px 2.5px 5.5px;
+    font-size: 9.5px;
+  }
+
+  .sig-badge__label {
+    font-size: 9.5px;
+    letter-spacing: 0.04em;
+  }
+}
+
+/* 3. Universal BYOK Settings Provider Pills & Auto-Detection Badge */
+.provider-pill-btn {
+  padding: 0.3rem 0.65rem;
+  border-radius: 0.5rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  line-height: 1.2;
+  transition:
+    background-color 160ms var(--ease-silk),
+    border-color 160ms var(--ease-silk),
+    color 160ms var(--ease-silk),
+    transform 160ms var(--ease-silk);
+}
+
+.provider-pill-btn:hover {
+  transform: translateY(-1px);
+}
+
+body[data-mode="pulse"] .provider-pill-btn {
+  background-color: var(--pulse-subtle);
+  border: 1.5px solid rgba(17, 24, 39, 0.24);
+  color: var(--pulse-muted);
+}
+
+body[data-mode="pulse"] .provider-pill-btn:hover:not(.is-active) {
+  background-color: var(--pulse-sky);
+  color: var(--pulse-ink);
+  border-color: var(--pulse-ink);
+}
+
+body[data-mode="pulse"] .provider-pill-btn.is-active {
+  background-color: var(--pulse-ink);
+  border-color: var(--pulse-ink);
+  color: var(--pulse-lime);
+  font-weight: 700;
+}
+
+body[data-mode="studio"] .provider-pill-btn {
+  background-color: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--studio-border);
+  color: #a1a1aa;
+}
+
+body[data-mode="studio"] .provider-pill-btn:hover:not(.is-active) {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #f4f4f5;
+}
+
+body[data-mode="studio"] .provider-pill-btn.is-active {
+  background-color: rgba(99, 102, 241, 0.24);
+  border-color: rgba(129, 140, 248, 0.58);
+  color: #e0e7ff;
+}
+
+body[data-mode="pulse"] .settings-detected-pill {
+  background-color: #ECFDF5;
+  border: 1px solid #065F46;
+  color: #065F46;
+}
+
+body[data-mode="studio"] .settings-detected-pill {
+  background-color: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  color: #6EE7B7;
+}
+
+body[data-mode="pulse"] .model-preset-btn.is-active {
+  background-color: var(--pulse-lime);
+  border-color: var(--pulse-ink);
+  color: var(--pulse-ink);
+  font-weight: 700;
+}
+
+body[data-mode="studio"] .model-preset-btn.is-active {
+  background-color: rgba(217, 249, 157, 0.16);
+  border-color: rgba(217, 249, 157, 0.48);
+  color: #D9F99D;
+}
+
+/* 4. Branded Proprietary Legal Footer & Host Guard Overlay */
+.app-legal-footer {
+  margin-top: 2rem;
+  transition: background-color 0.25s var(--ease-silk), border-color 0.25s var(--ease-silk);
+}
+
+body[data-mode="pulse"] .app-legal-footer {
+  border-top: 1.5px solid rgba(17, 24, 39, 0.14);
+  background-color: rgba(244, 247, 251, 0.75);
+}
+
+body[data-mode="pulse"] .legal-footer-brand {
+  color: var(--pulse-ink);
+}
+
+body[data-mode="pulse"] .legal-footer-copy {
+  color: var(--pulse-muted);
+}
+
+body[data-mode="studio"] .app-legal-footer {
+  border-top: 1px solid var(--studio-border);
+  background-color: rgba(17, 18, 22, 0.75);
+}
+
+body[data-mode="studio"] .legal-footer-brand {
+  color: #e4e4e7;
+}
+
+body[data-mode="studio"] .legal-footer-copy {
+  color: #a1a1aa;
+}
+
+@media (max-width: 639.98px) {
+  .app-legal-footer {
+    padding-bottom: 4.25rem;
+  }
+}
+
+.hnfz-guard-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background-color: #0F172A;
+  color: #F8FAFC;
+  font-family: 'Figtree', 'Inter', system-ui, sans-serif;
+}
+
+.hnfz-guard-card {
+  max-width: 28rem;
+  width: 100%;
+  border-radius: 1.25rem;
+  padding: 1.75rem;
+  background-color: #181A22;
+  border: 1.5px solid rgba(217, 249, 157, 0.45);
+  box-shadow: 0 24px 48px -16px rgba(0, 0, 0, 0.8);
+  text-align: center;
+}
+
+/* 5. Interactive Chart Stage, Custom Dual-Line Legend & Explicit Unit Pills */
+.chart-canvas-stage {
+  position: relative;
+  width: 100%;
+  height: 256px !important;
+  min-height: 245px;
+  z-index: 2;
+  pointer-events: auto;
+}
+
+@media (min-width: 640px) {
+  .chart-canvas-stage {
+    height: 290px !important;
+    min-height: 280px;
+  }
+}
+
+.chart-canvas-stage canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  touch-action: pan-y;
+  cursor: pointer;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chart-custom-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.65rem;
+  margin-bottom: 0.65rem;
+  position: relative;
+  z-index: 3;
+}
+
+.chart-legend-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.chart-legend-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 9999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    opacity 160ms var(--ease-silk),
+    transform 160ms var(--ease-silk),
+    background-color 160ms var(--ease-silk),
+    border-color 160ms var(--ease-silk);
+}
+
+.chart-legend-pill:hover {
+  transform: translateY(-1px);
+}
+
+.chart-legend-pill.is-dimmed {
+  opacity: 0.44;
+  text-decoration: line-through;
+}
+
+body[data-mode="pulse"] .chart-legend-pill {
+  background-color: var(--pulse-subtle);
+  border: 1px solid rgba(17, 24, 39, 0.24);
+  color: var(--pulse-ink);
+}
+
+body[data-mode="pulse"] .chart-legend-pill:hover {
+  background-color: var(--pulse-sky);
+  border-color: var(--pulse-ink);
+}
+
+body[data-mode="studio"] .chart-legend-pill {
+  background-color: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  color: #f4f4f5;
+}
+
+body[data-mode="studio"] .chart-legend-pill:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+.chart-legend-swatch {
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.chart-unit-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.55rem;
+  border-radius: 0.4rem;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+body[data-mode="pulse"] .chart-unit-pill {
+  font-family: 'Space Mono', ui-monospace, monospace;
+  background-color: #F8FAFC;
+  border: 1px solid rgba(17, 24, 39, 0.28);
+  color: #334155;
+}
+
+body[data-mode="studio"] .chart-unit-pill {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  background-color: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #CBD5E1;
+}
+
 @media (max-width: 639.98px) {
   .jump-anchor {
     scroll-margin-top: 10.25rem;
@@ -2431,6 +3022,19 @@ body.is-initial-load .hero-seq-card-3 {
     background: none !important;
     color: inherit !important;
   }
+
+  .sig-radar-sweep,
+  .sig-radar-blip,
+  .sig-lab-bar,
+  body[data-mode="studio"] .sig-badge--lab::after {
+    animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+
+  .sig-badge:hover,
+  .provider-pill-btn:hover,
+  .chart-legend-pill:hover,
 
   .radar-cat-pill:hover,
   .radar-cat-pill:active,
