@@ -1,3 +1,27 @@
+# Environment Variables & Secrets (NEVER COMMIT)
+.env
+.env.*
+*.env
+*.key
+*.pem
+*.p12
+secrets.*
+config.local.*
+
+# Cloudflare Workers / Proxy Local Secrets
+.dev.vars
+.dev.vars.*
+.wrangler/
+
+# Agentic / Local IDE / Scratch Artifacts
 .agents/
+.vscode/
+.idea/
+node_modules/
+dist/
+*.log
+
+# OS Artifacts
 .DS_Store
 Thumbs.db
+desktop.ini

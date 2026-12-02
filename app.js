@@ -4,7 +4,7 @@
  * Official site: https://hnfzanalyst.github.io
  */
 
-import { RADAR_TOPIC_CATEGORIES, SAMPLE_DATASETS } from './sample-data.js?v=2.4.1';
+import { RADAR_TOPIC_CATEGORIES, SAMPLE_DATASETS } from './sample-data.js?v=2.4.2';
 import {
   DEFAULT_PROXY_URL,
   DEFAULT_MODEL,
@@ -22,7 +22,7 @@ import {
   sanitizeExternalUrl,
   runMultiAgentPipeline,
   runPulsePipeline,
-} from './agents.js?v=2.4.1';
+} from './agents.js?v=2.4.2';
 
 const STORAGE_KEYS = {
   API_KEY: 'adma_gemini_api_key',
@@ -124,13 +124,74 @@ let suppressNextPopState = false;
 let manualQuickTabLockUntil = 0;
 let manualQuickTabTargetId = null;
 let manualQuickTabUnlockTimer = null;
+let slowRunHintTimer = null;
+
+const SLOW_RUN_CLUE_MS = 14000;
+const SLOW_RUN_CLUE_COPY =
+  'AI butuh waktu lebih lama dari biasa? Klik ↻ Ulangi untuk restart 3 agen tanpa hapus pertanyaan, atau ← Kembali.';
+const ERROR_CLUE_COPY =
+  'Terjadi kendala saat memproses analisis. Klik ↻ Ulangi untuk coba lagi sekarang, atau ← Kembali.';
+
+function clearRecoveryClue() {
+  if (slowRunHintTimer !== null) {
+    clearTimeout(slowRunHintTimer);
+    slowRunHintTimer = null;
+  }
+  dom.btnPulseRerun?.classList.remove('btn-ulangi-hint');
+  dom.btnRerunPipeline?.classList.remove('btn-ulangi-hint');
+  if (dom.pulseRecoveryClue) {
+    dom.pulseRecoveryClue.classList.add('hidden');
+    dom.pulseRecoveryClue.classList.remove('is-error');
+  }
+  if (dom.studioRecoveryClue) {
+    dom.studioRecoveryClue.classList.add('hidden');
+    dom.studioRecoveryClue.classList.remove('is-error');
+  }
+}
+
+function showRecoveryClue(mode, kind = 'slow') {
+  const isPulse = mode !== 'studio';
+  const btnEl = isPulse ? dom.btnPulseRerun : dom.btnRerunPipeline;
+  const clueEl = isPulse ? dom.pulseRecoveryClue : dom.studioRecoveryClue;
+  const textEl = isPulse ? dom.pulseRecoveryClueText : dom.studioRecoveryClueText;
+  const isError = kind === 'error';
+
+  btnEl?.classList.add('btn-ulangi-hint');
+  if (textEl) {
+    textEl.textContent = isError ? ERROR_CLUE_COPY : SLOW_RUN_CLUE_COPY;
+  }
+  if (clueEl) {
+    clueEl.classList.toggle('is-error', isError);
+    clueEl.classList.remove('hidden');
+  }
+}
+
+function startSlowRunHintTimer(mode, runToken) {
+  clearRecoveryClue();
+  slowRunHintTimer = window.setTimeout(() => {
+    slowRunHintTimer = null;
+    const stillRunning = mode === 'studio' ? state.studio.isRunning : state.pulse.isRunning;
+    if (runToken !== activeRunToken || !stillRunning) return;
+    showRecoveryClue(mode, 'slow');
+  }, SLOW_RUN_CLUE_MS);
+}
+
+function spinUlangiButtonIcon(btnEl) {
+  const icon = btnEl?.querySelector?.('.ulangi-spin-icon');
+  if (!icon) return;
+  icon.classList.remove('is-spinning');
+  void icon.offsetWidth;
+  icon.classList.add('is-spinning');
+  window.setTimeout(() => icon.classList.remove('is-spinning'), 500);
+}
 
 /* =========================================================
-   Real-Time AI Agent Cursor (V2.2 Curved Bezier Flight, Click Ripple, Figma Marquee & Relay)
+   Real-Time AI Agent Cursor (V2.4.2 Tip at 0,0, Stage-Locked Whitelist & Auto-Flip Pill)
    ========================================================= */
 const AGENT_CURSOR_PERSONAS = {
   pulse: {
     [PULSE_AGENT_IDS.SCOUT]: {
+      stage: 1,
       name: 'Trend Scout',
       theme: 'cobalt',
       ripple: 'cobalt',
@@ -138,6 +199,7 @@ const AGENT_CURSOR_PERSONAS = {
       defaultAction: '🔍 Mencari data web terbaru...',
     },
     [PULSE_AGENT_IDS.STRATEGIST]: {
+      stage: 2,
       name: 'Vibe Strategist',
       theme: 'lime',
       ripple: 'lime',
@@ -145,6 +207,7 @@ const AGENT_CURSOR_PERSONAS = {
       defaultAction: '⚡ Mengukur skor & peluang...',
     },
     [PULSE_AGENT_IDS.STORYTELLER]: {
+      stage: 3,
       name: 'Visual Storyteller',
       theme: 'indigo',
       ripple: 'cobalt',
@@ -154,6 +217,7 @@ const AGENT_CURSOR_PERSONAS = {
   },
   studio: {
     [AGENT_IDS.ARCHITECT]: {
+      stage: 1,
       name: 'Data Auditor',
       theme: 'cobalt',
       ripple: 'cobalt',
@@ -161,6 +225,7 @@ const AGENT_CURSOR_PERSONAS = {
       defaultAction: '🔎 Memindai baris & anomali...',
     },
     [AGENT_IDS.STRATEGIST]: {
+      stage: 2,
       name: 'Pattern Analyst',
       theme: 'lime',
       ripple: 'lime',
@@ -168,6 +233,7 @@ const AGENT_CURSOR_PERSONAS = {
       defaultAction: '📊 Memetakan juara vs waspada...',
     },
     [AGENT_IDS.VISUALIZER]: {
+      stage: 3,
       name: 'Brief Architect',
       theme: 'indigo',
       ripple: 'cobalt',
@@ -183,6 +249,8 @@ const agentCursorState = {
   active: false,
   mode: 'pulse',
   agentId: null,
+  currentStage: 1,
+  stageHopCount: 0,
   customActionText: '',
   tick: 0,
   rafId: null,
@@ -199,11 +267,17 @@ const agentCursorState = {
   dwellStart: 0,
   dwellEnd: 0,
   dwellAnchor: { x: 42, y: 124 },
+  dwellBounds: null,
   floatSeed: 0,
 };
 
 function prefersReducedMotion() {
   return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+}
+
+function resolveStageNumber(mode, agentId) {
+  const group = AGENT_CURSOR_PERSONAS[mode] || AGENT_CURSOR_PERSONAS.pulse;
+  return group[agentId]?.stage || 1;
 }
 
 function clearAgentCursorMarquee() {
@@ -227,12 +301,12 @@ function clearAllCursorRipples() {
   document.querySelectorAll('.cursor-ripple').forEach((el) => el.remove());
 }
 
-function spawnCursorClickRipple(x, y, rippleTone = 'cobalt') {
+function spawnCursorClickRipple(tipX, tipY, rippleTone = 'cobalt') {
   if (!agentCursorState.active || prefersReducedMotion()) return;
   const ripple = document.createElement('div');
   ripple.className = `cursor-ripple cursor-ripple--${rippleTone === 'lime' ? 'lime' : 'cobalt'}`;
-  ripple.style.left = `${Math.round(x + 2)}px`;
-  ripple.style.top = `${Math.round(y + 2)}px`;
+  ripple.style.left = `${tipX.toFixed(1)}px`;
+  ripple.style.top = `${tipY.toFixed(1)}px`;
   ripple.setAttribute('aria-hidden', 'true');
 
   const entry = { el: ripple, timeoutId: null };
@@ -250,6 +324,7 @@ function spawnCursorClickRipple(x, y, rippleTone = 'cobalt') {
 
 const SCROLL_LOCK_KEYS = new Set([
   ' ',
+  'Spacebar',
   'PageUp',
   'PageDown',
   'End',
@@ -258,26 +333,30 @@ const SCROLL_LOCK_KEYS = new Set([
   'ArrowDown',
 ]);
 
-let isAnalysisScrollLocked = false;
+let isThinkingScrollLocked = false;
 
-function isInsideScrollableOverlay(target) {
+function isAllowedScrollTargetWhileLocked(target) {
   if (!(target instanceof Element)) return false;
-  return Boolean(target.closest('#settings-modal, #pulse-logs-drawer, #agent-logs-drawer'));
+  return Boolean(target.closest('.allow-scroll-while-locked'));
 }
 
-function preventLockedScrollEvent(e) {
-  if (!isAnalysisScrollLocked) return;
-  if (isInsideScrollableOverlay(e.target)) return;
+function preventThinkingScrollEvent(e) {
+  if (!isThinkingScrollLocked) return;
+  if (isAllowedScrollTargetWhileLocked(e.target)) return;
   e.preventDefault();
 }
 
-function preventLockedScrollKey(e) {
-  if (!isAnalysisScrollLocked) return;
+function preventThinkingScrollKey(e) {
+  if (!isThinkingScrollLocked) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const activeEl = document.activeElement;
+  if (activeEl instanceof Element && activeEl.matches('input, textarea, select, [contenteditable="true"]')) {
+    return;
+  }
   if (e.target instanceof Element) {
     if (
       e.target.closest('input, textarea, select, [contenteditable="true"]') ||
-      isInsideScrollableOverlay(e.target)
+      isAllowedScrollTargetWhileLocked(e.target)
     ) {
       return;
     }
@@ -287,41 +366,41 @@ function preventLockedScrollKey(e) {
   }
 }
 
-function lockAnalysisScroll() {
-  window.scrollTo(0, 0);
-  if (isAnalysisScrollLocked) return;
+function lockThinkingScroll() {
+  window.scrollTo({ top: 0, behavior: 'auto' });
+  if (isThinkingScrollLocked) return;
 
   const scrollbarGap = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
   if (scrollbarGap > 0) {
     document.body.style.paddingRight = `${scrollbarGap}px`;
   }
 
-  isAnalysisScrollLocked = true;
-  document.documentElement.classList.add('is-scroll-locked');
-  document.body.classList.add('is-scroll-locked');
+  isThinkingScrollLocked = true;
+  document.documentElement.classList.add('agents-thinking-lock');
+  document.body.classList.add('agents-thinking-lock');
 
-  window.addEventListener('wheel', preventLockedScrollEvent, { passive: false });
-  window.addEventListener('touchmove', preventLockedScrollEvent, { passive: false });
-  window.addEventListener('keydown', preventLockedScrollKey);
+  window.addEventListener('wheel', preventThinkingScrollEvent, { passive: false });
+  window.addEventListener('touchmove', preventThinkingScrollEvent, { passive: false });
+  window.addEventListener('keydown', preventThinkingScrollKey, { passive: false });
 }
 
-function unlockAnalysisScroll() {
+function unlockThinkingScroll() {
   if (
-    !isAnalysisScrollLocked &&
-    !document.body.classList.contains('is-scroll-locked') &&
-    !document.documentElement.classList.contains('is-scroll-locked')
+    !isThinkingScrollLocked &&
+    !document.body.classList.contains('agents-thinking-lock') &&
+    !document.documentElement.classList.contains('agents-thinking-lock')
   ) {
     return;
   }
 
-  isAnalysisScrollLocked = false;
-  document.documentElement.classList.remove('is-scroll-locked');
-  document.body.classList.remove('is-scroll-locked');
+  isThinkingScrollLocked = false;
+  document.documentElement.classList.remove('agents-thinking-lock');
+  document.body.classList.remove('agents-thinking-lock');
   document.body.style.paddingRight = '';
 
-  window.removeEventListener('wheel', preventLockedScrollEvent);
-  window.removeEventListener('touchmove', preventLockedScrollEvent);
-  window.removeEventListener('keydown', preventLockedScrollKey);
+  window.removeEventListener('wheel', preventThinkingScrollEvent);
+  window.removeEventListener('touchmove', preventThinkingScrollEvent);
+  window.removeEventListener('keydown', preventThinkingScrollKey);
 
   requestAnimationFrame(() => {
     const activeRoot = state.appMode === 'pulse' ? dom.pulseViewResults : dom.viewResults;
@@ -332,11 +411,17 @@ function unlockAnalysisScroll() {
   });
 }
 
+function syncCursorPillFlip(tipX) {
+  if (!dom.agentCursorPill) return;
+  const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+  dom.agentCursorPill.classList.toggle('cursor-pill-left', tipX > vw - 190);
+}
+
 function stopAgentCursor() {
-  unlockAnalysisScroll();
   agentCursorState.active = false;
   agentCursorState.relayToken += 1;
   agentCursorState.customActionText = '';
+  agentCursorState.dwellBounds = null;
 
   if (agentCursorState.rafId !== null) {
     cancelAnimationFrame(agentCursorState.rafId);
@@ -359,6 +444,9 @@ function stopAgentCursor() {
   }
   if (dom.agentCursorArrowWrap) {
     dom.agentCursorArrowWrap.style.transform = '';
+  }
+  if (dom.agentCursorPill) {
+    dom.agentCursorPill.classList.remove('cursor-pill-left');
   }
   if (dom.agentLiveCursor) {
     dom.agentLiveCursor.classList.remove('is-visible');
@@ -391,108 +479,139 @@ function setAgentCursorActionText(mode, agentId, text) {
   syncCursorPersonaDom();
 }
 
-function clampCursorViewportPoint(rawX, rawY) {
+function getVisibleTargetRect(el) {
+  if (!el || !(el instanceof Element) || !el.isConnected) return null;
+  if (el.classList.contains('hidden') || el.closest('.hidden') || el.closest('[hidden]')) {
+    return null;
+  }
+  const style = window.getComputedStyle(el);
+  if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) {
+    return null;
+  }
+  const rect = el.getBoundingClientRect();
+  if (rect.width <= 24 || rect.height <= 16) return null;
+
+  const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+  const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+  if (rect.bottom <= 52 || rect.top >= vh - 8 || rect.right <= 8 || rect.left >= vw - 8) {
+    return null;
+  }
+  return rect;
+}
+
+function collectStageCursorTargets(mode, stageNum) {
+  const isPulse = mode !== 'studio';
+  const root = isPulse ? dom.pulseViewResults : dom.viewResults;
+  if (!root || root.classList.contains('hidden')) {
+    return { primary: null, companions: [] };
+  }
+
+  const workbenchCard = isPulse ? dom.pulseWorkbenchCard : dom.agentStepperSection;
+  const primaryEl = workbenchCard?.querySelector(`[data-agent="${stageNum}"]`) || null;
+  const primaryRect = getVisibleTargetRect(primaryEl);
+  const primary = primaryRect ? { el: primaryEl, rect: primaryRect } : null;
+
+  const drawerEl = isPulse ? dom.pulseLogsDrawer : dom.agentLogsDrawer;
+  const logsBtnEl = isPulse ? dom.btnPulseLogs : dom.btnToggleLogs;
+  const liveFooterEl = isPulse ? dom.pulseLoadingState : dom.analysisLoadingState;
+  const topicBoxEl = isPulse ? dom.pulseTopicHeaderBox : dom.studioTopicHeaderBox;
+
+  const companionCandidates = [
+    liveFooterEl,
+    drawerEl && !drawerEl.classList.contains('hidden') ? drawerEl : logsBtnEl,
+    topicBoxEl,
+  ];
+
+  const companions = [];
+  const seen = new Set();
+  if (primaryEl) seen.add(primaryEl);
+
+  companionCandidates.forEach((cand) => {
+    if (!cand || seen.has(cand)) return;
+    // Strict stage isolation: never include any other [data-agent] row
+    if (cand.hasAttribute?.('data-agent') && cand.getAttribute('data-agent') !== String(stageNum)) {
+      return;
+    }
+    seen.add(cand);
+    const rect = getVisibleTargetRect(cand);
+    if (rect) {
+      companions.push({ el: cand, rect });
+    }
+  });
+
+  return { primary, companions };
+}
+
+function computeZeroMissLandingPoint(rect) {
+  const padX = Math.min(24, rect.width * 0.2);
+  const padY = Math.min(10, rect.height * 0.25);
+  const innerW = Math.max(4, rect.width - padX * 2);
+  const innerH = Math.max(4, rect.height - padY * 2);
+
+  const rawX = rect.left + padX + (0.15 + Math.random() * 0.6) * innerW;
+  const rawY = rect.top + padY + (0.35 + Math.random() * 0.3) * innerH;
+
   const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
   const vh = window.innerHeight || document.documentElement.clientHeight || 800;
-  const measuredW = dom.agentLiveCursor?.offsetWidth || 240;
-  const cursorW = Math.max(185, Math.min(320, measuredW));
 
-  const maxX = Math.max(16, vw - cursorW - 16);
-  const maxY = Math.max(80, vh - 60);
+  // Clamp strictly inside BOTH targetEl's bounding box AND visible viewport — never pull away for pill width
+  const minX = Math.max(8, rect.left + 4);
+  const maxX = Math.min(vw - 8, rect.right - 4);
+  const minY = Math.max(56, rect.top + 4);
+  const maxY = Math.min(vh - 8, rect.bottom - 4);
 
   return {
-    x: Math.max(16, Math.min(maxX, rawX)),
-    y: Math.max(80, Math.min(maxY, rawY)),
-    vw,
-    vh,
-    cursorW,
+    x: minX <= maxX ? Math.max(minX, Math.min(maxX, rawX)) : (rect.left + rect.right) * 0.5,
+    y: minY <= maxY ? Math.max(minY, Math.min(maxY, rawY)) : (rect.top + rect.bottom) * 0.5,
+    bounds: {
+      minX: minX <= maxX ? minX : rect.left + 2,
+      maxX: minX <= maxX ? maxX : rect.right - 2,
+      minY: minY <= maxY ? minY : rect.top + 2,
+      maxY: minY <= maxY ? maxY : rect.bottom - 2,
+    },
   };
 }
 
-function collectVisibleCursorTargets(mode) {
-  const root = mode === 'pulse' ? dom.pulseViewResults : dom.viewResults;
-  if (!root || root.classList.contains('hidden')) return [];
-
-  const selectors =
-    mode === 'pulse'
-      ? [
-          '.pulse-step[data-status="THINKING"], .pulse-step[data-status="HANDING OFF"], .pulse-step[data-status="RUNNING"]',
-          '#pulse-loading-state',
-          '#pulse-section-vibe > .bento-card',
-          '#pulse-scorecard-grid > div',
-          '#pulse-stats-grid > div',
-          '#pulse-section-charts .bento-card',
-          '#pulse-section-reality > .bento-card',
-          '#pulse-playbook-grid > article',
-        ]
-      : [
-          '.stepper-step[data-status="THINKING"], .stepper-step[data-status="HANDING OFF"], .stepper-step[data-status="RUNNING"]',
-          '#lab-data-health-strip',
-          '#analysis-loading-state',
-          '#section-verdict > .surface-card',
-          '#kpi-grid > div',
-          '#section-charts .surface-card',
-          '#lab-breakdown-card',
-          '#insights-list > article',
-          '#recommendations-list > article',
-        ];
-
-  const vh = window.innerHeight || document.documentElement.clientHeight || 800;
-  const matches = [];
-  const seen = new Set();
-
-  selectors.forEach((sel) => {
-    root.querySelectorAll(sel).forEach((el) => {
-      if (seen.has(el)) return;
-      seen.add(el);
-      if (el.classList.contains('hidden') || el.closest('.hidden')) return;
-      const rect = el.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-
-      // Strictly visible in-viewport elements only
-      if (rect.top >= 76 && rect.bottom <= vh - 24) {
-        matches.push({ el, rect });
-      }
-    });
-  });
-
-  return matches;
-}
-
-function launchNextCursorFlight(now, preferFirstTarget = false) {
+function launchNextCursorFlight(now, forcePrimaryStageBox = false) {
   if (!agentCursorState.active || !dom.agentLiveCursor) return;
 
-  const targets = collectVisibleCursorTargets(agentCursorState.mode);
+  const { primary, companions } = collectStageCursorTargets(
+    agentCursorState.mode,
+    agentCursorState.currentStage
+  );
+
+  let chosen = null;
+  if (forcePrimaryStageBox && primary) {
+    chosen = primary;
+    agentCursorState.stageHopCount = 1;
+  } else if (primary && (agentCursorState.stageHopCount % 2 === 0 || companions.length === 0)) {
+    chosen = primary;
+    agentCursorState.stageHopCount += 1;
+  } else if (companions.length > 0) {
+    const compIdx = Math.floor(agentCursorState.stageHopCount / 2) % companions.length;
+    chosen = companions[compIdx];
+    agentCursorState.stageHopCount += 1;
+  } else if (primary) {
+    chosen = primary;
+    agentCursorState.stageHopCount += 1;
+  }
+
   let targetEl = null;
   let destX = 0;
   let destY = 0;
+  let destBounds = null;
 
-  if (targets.length > 0) {
-    let pickIdx = 0;
-    if (!preferFirstTarget && targets.length > 1) {
-      pickIdx = agentCursorState.tick % targets.length;
-      if (targets[pickIdx].el === agentCursorState.focusedEl) {
-        pickIdx = (pickIdx + 1) % targets.length;
-      }
-    }
-    const chosen = targets[pickIdx];
+  if (chosen) {
     targetEl = chosen.el;
-    const rect = chosen.rect;
-    const xRatios = [0.54, 0.28, 0.68, 0.4];
-    const ratio = xRatios[agentCursorState.tick % xRatios.length];
-    const rawX = rect.left + Math.min(rect.width - 28, Math.max(20, rect.width * ratio));
-    const rawY = Math.max(rect.top + 16, Math.min(rect.top + 44, rect.bottom - 16));
-    const clamped = clampCursorViewportPoint(rawX, rawY);
-    destX = clamped.x;
-    destY = clamped.y;
+    const pt = computeZeroMissLandingPoint(chosen.rect);
+    destX = pt.x;
+    destY = pt.y;
+    destBounds = pt.bounds;
   } else {
-    // Safe top-center viewport fallback if user scrolled away on small mobile (never (0, 0))
     const vw = window.innerWidth || document.documentElement.clientWidth || 390;
-    const driftOffsets = [-26, 18, -10, 24];
-    const offset = driftOffsets[agentCursorState.tick % driftOffsets.length];
-    const fallback = clampCursorViewportPoint(vw * 0.36 + offset, 126 + (agentCursorState.tick % 3) * 20);
-    destX = fallback.x;
-    destY = fallback.y;
+    destX = Math.max(24, Math.min(vw - 24, vw * 0.42));
+    destY = 142;
+    destBounds = { minX: destX - 10, maxX: destX + 10, minY: destY - 8, maxY: destY + 8 };
   }
 
   // Clear previous Figma marquee as cursor lifts off toward next target
@@ -504,23 +623,27 @@ function launchNextCursorFlight(now, preferFirstTarget = false) {
   const dy = p1.y - p0.y;
   const dist = Math.hypot(dx, dy);
 
-  // Build smooth randomized quadratic Bezier control point P_ctrl
+  // Smooth quadratic Bezier control point kept cleanly inside viewport
+  const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+  const vh = window.innerHeight || document.documentElement.clientHeight || 800;
   const midX = (p0.x + p1.x) * 0.5;
   const midY = (p0.y + p1.y) * 0.5;
   const normLen = dist > 1 ? dist : 1;
   const perpX = -dy / normLen;
   const perpY = dx / normLen;
   const arcSign = (agentCursorState.tick % 2 === 0 ? 1 : -1) * (Math.random() < 0.25 ? -1 : 1);
-  const arcMag = Math.min(68, Math.max(18, dist * (0.18 + Math.random() * 0.14))) * arcSign;
-  const ctrlClamped = clampCursorViewportPoint(midX + perpX * arcMag, midY + perpY * arcMag - 12);
+  const arcMag = Math.min(58, Math.max(14, dist * (0.16 + Math.random() * 0.12))) * arcSign;
+  const ctrlX = Math.max(12, Math.min(vw - 12, midX + perpX * arcMag));
+  const ctrlY = Math.max(56, Math.min(vh - 12, midY + perpY * arcMag - 10));
 
-  const duration = Math.round(650 + Math.min(170, (dist / 520) * 140 + Math.random() * 45));
+  const duration = Math.round(620 + Math.min(170, (dist / 520) * 140 + Math.random() * 45));
 
   agentCursorState.phase = 'flight';
   agentCursorState.flight = {
     p0,
-    pCtrl: { x: ctrlClamped.x, y: ctrlClamped.y },
+    pCtrl: { x: ctrlX, y: ctrlY },
     p1,
+    destBounds,
     startTime: now,
     duration,
     targetEl,
@@ -537,41 +660,53 @@ function runAgentCursorFrame(now) {
   if (agentCursorState.phase === 'flight' && agentCursorState.flight) {
     const f = agentCursorState.flight;
     const u = Math.min(1, Math.max(0, (now - f.startTime) / f.duration));
-    // easeOutCubic
     const t = 1 - Math.pow(1 - u, 3);
     const inv = 1 - t;
 
-    const rawX = inv * inv * f.p0.x + 2 * inv * t * f.pCtrl.x + t * t * f.p1.x;
-    const rawY = inv * inv * f.p0.y + 2 * inv * t * f.pCtrl.y + t * t * f.p1.y;
-    const clamped = clampCursorViewportPoint(rawX, rawY);
+    const tipX = inv * inv * f.p0.x + 2 * inv * t * f.pCtrl.x + t * t * f.p1.x;
+    const tipY = inv * inv * f.p0.y + 2 * inv * t * f.pCtrl.y + t * t * f.p1.y;
 
-    agentCursorState.x = clamped.x;
-    agentCursorState.y = clamped.y;
+    agentCursorState.x = tipX;
+    agentCursorState.y = tipY;
 
-    // Smooth damped pointer velocity tilt (-10deg..+10deg) easing cleanly to 0deg at start/end
     const tangentX = 2 * inv * (f.pCtrl.x - f.p0.x) + 2 * t * (f.p1.x - f.pCtrl.x);
     const bell = Math.sin(Math.PI * u);
     const targetTilt = Math.max(-10, Math.min(10, (tangentX / 260) * 9.5)) * bell;
     agentCursorState.tiltDeg += (targetTilt - agentCursorState.tiltDeg) * 0.2;
 
     if (u >= 1) {
+      let landX = f.p1.x;
+      let landY = f.p1.y;
+      let liveBounds = f.destBounds;
+
+      // Re-verify live target bounding box on exact landing frame so tipX/tipY is 100% inside targetEl
+      const liveRect = getVisibleTargetRect(f.targetEl);
+      if (liveRect) {
+        landX = Math.max(liveRect.left + 4, Math.min(liveRect.right - 4, landX));
+        landY = Math.max(liveRect.top + 4, Math.min(liveRect.bottom - 4, landY));
+        liveBounds = {
+          minX: liveRect.left + 4,
+          maxX: liveRect.right - 4,
+          minY: liveRect.top + 4,
+          maxY: liveRect.bottom - 4,
+        };
+      }
+
+      agentCursorState.x = landX;
+      agentCursorState.y = landY;
       agentCursorState.phase = 'dwell';
       agentCursorState.dwellStart = now;
-      agentCursorState.dwellEnd = now + 560 + Math.random() * 320;
-      agentCursorState.dwellAnchor = { x: clamped.x, y: clamped.y };
+      agentCursorState.dwellEnd = now + 580 + Math.random() * 320;
+      agentCursorState.dwellAnchor = { x: landX, y: landY };
+      agentCursorState.dwellBounds = liveBounds;
       agentCursorState.floatSeed = Math.random() * Math.PI * 2;
       agentCursorState.clickPressUntil = now + 110;
 
       const persona = getActiveCursorPersona();
-      spawnCursorClickRipple(clamped.x, clamped.y, persona?.ripple || 'cobalt');
+      spawnCursorClickRipple(landX, landY, persona?.ripple || 'cobalt');
 
-      if (
-        f.targetEl &&
-        f.targetEl.isConnected &&
-        !f.targetEl.classList.contains('hidden') &&
-        !f.targetEl.closest('.hidden')
-      ) {
-        clearAgentCursorMarquee();
+      clearAgentCursorMarquee();
+      if (liveRect && f.targetEl) {
         f.targetEl.classList.add('figma-select-active');
         f.targetEl.setAttribute('data-figma-tag', persona?.marqueeTag || 'Inspecting');
         agentCursorState.focusedEl = f.targetEl;
@@ -579,22 +714,29 @@ function runAgentCursorFrame(now) {
       agentCursorState.flight = null;
     }
   } else {
-    // Breathing idle micro-float (3–4px organic sin/cos drift while reading/thinking)
+    // Subtle breathing micro-float strictly clamped inside the landed target box
     const elapsedSec = (now - agentCursorState.dwellStart) / 1000;
-    const driftX = Math.sin(elapsedSec * 2.6 + agentCursorState.floatSeed) * 3.4;
-    const driftY = Math.cos(elapsedSec * 2.0 + agentCursorState.floatSeed) * 2.8;
-    const clamped = clampCursorViewportPoint(
-      agentCursorState.dwellAnchor.x + driftX,
-      agentCursorState.dwellAnchor.y + driftY
-    );
-    agentCursorState.x = clamped.x;
-    agentCursorState.y = clamped.y;
+    const driftX = Math.sin(elapsedSec * 2.5 + agentCursorState.floatSeed) * 2.6;
+    const driftY = Math.cos(elapsedSec * 2.0 + agentCursorState.floatSeed) * 2.2;
+    let nextX = agentCursorState.dwellAnchor.x + driftX;
+    let nextY = agentCursorState.dwellAnchor.y + driftY;
+
+    const b = agentCursorState.dwellBounds;
+    if (b && b.minX <= b.maxX && b.minY <= b.maxY) {
+      nextX = Math.max(b.minX, Math.min(b.maxX, nextX));
+      nextY = Math.max(b.minY, Math.min(b.maxY, nextY));
+    }
+
+    agentCursorState.x = nextX;
+    agentCursorState.y = nextY;
     agentCursorState.tiltDeg += (0 - agentCursorState.tiltDeg) * 0.22;
 
     if (now >= agentCursorState.dwellEnd) {
       launchNextCursorFlight(now, false);
     }
   }
+
+  syncCursorPillFlip(agentCursorState.x);
 
   dom.agentLiveCursor.style.transform = `translate3d(${agentCursorState.x.toFixed(
     1
@@ -618,18 +760,23 @@ function startAgentCursor(mode) {
   agentCursorState.mode = mode === 'studio' ? 'studio' : 'pulse';
   agentCursorState.agentId =
     agentCursorState.mode === 'pulse' ? PULSE_AGENT_IDS.SCOUT : AGENT_IDS.ARCHITECT;
+  agentCursorState.currentStage = 1;
+  agentCursorState.stageHopCount = 0;
   agentCursorState.customActionText = '';
   agentCursorState.tick = 0;
   agentCursorState.tiltDeg = 0;
   agentCursorState.clickPressUntil = 0;
 
-  const startPos = clampCursorViewportPoint(36, 118);
-  agentCursorState.x = startPos.x;
-  agentCursorState.y = startPos.y;
-  agentCursorState.dwellAnchor = { x: startPos.x, y: startPos.y };
+  const startX = 48;
+  const startY = 128;
+  agentCursorState.x = startX;
+  agentCursorState.y = startY;
+  agentCursorState.dwellAnchor = { x: startX, y: startY };
+  agentCursorState.dwellBounds = null;
 
   syncCursorPersonaDom();
-  dom.agentLiveCursor.style.transform = `translate3d(${startPos.x}px, ${startPos.y}px, 0)`;
+  syncCursorPillFlip(startX);
+  dom.agentLiveCursor.style.transform = `translate3d(${startX}px, ${startY}px, 0)`;
   dom.agentLiveCursor.classList.add('is-visible');
 
   requestAnimationFrame((now) => {
@@ -642,12 +789,13 @@ function startAgentCursor(mode) {
 function updateAgentCursorPersona(mode, agentId) {
   if (!agentCursorState.active || agentCursorState.mode !== mode) return;
 
-  if (agentCursorState.agentId === agentId) {
+  const nextStage = resolveStageNumber(mode, agentId);
+  if (agentCursorState.agentId === agentId && agentCursorState.currentStage === nextStage) {
     syncCursorPersonaDom();
     return;
   }
 
-  // 260ms 3-Agent Relay Handoff: outgoing cursor glides/scales out, incoming swoops in
+  // Relay Handoff on Stage 1 -> 2 and Stage 2 -> 3: immediately lock to new stage and fly to its primary row
   const myRelayToken = ++agentCursorState.relayToken;
   if (agentCursorState.relayTimerId !== null) {
     clearTimeout(agentCursorState.relayTimerId);
@@ -667,6 +815,8 @@ function updateAgentCursorPersona(mode, agentId) {
     if (!agentCursorState.active || myRelayToken !== agentCursorState.relayToken) return;
 
     agentCursorState.agentId = agentId;
+    agentCursorState.currentStage = nextStage;
+    agentCursorState.stageHopCount = 0;
     agentCursorState.customActionText = '';
     syncCursorPersonaDom();
 
@@ -681,11 +831,13 @@ function updateAgentCursorPersona(mode, agentId) {
       agentCursorState.relayCleanTimerId = null;
       dom.agentCursorBody?.classList.remove('is-relay-in');
     }, 165);
-  }, 130);
+  }, 120);
 }
 
 function abortActivePipeline() {
   stopAgentCursor();
+  unlockThinkingScroll();
+  clearRecoveryClue();
   activeRunToken += 1;
   if (activeAbortController) {
     activeAbortController.abort();
@@ -830,6 +982,22 @@ function isResultsViewActive() {
   return Boolean(dom.viewResults && !dom.viewResults.classList.contains('hidden'));
 }
 
+function isResultsOutputVisible() {
+  if (!isResultsViewActive()) return false;
+  if (state.appMode === 'pulse') {
+    return Boolean(
+      !state.pulse.isRunning &&
+        dom.pulseResultsOutputWrap &&
+        !dom.pulseResultsOutputWrap.classList.contains('hidden')
+    );
+  }
+  return Boolean(
+    !state.studio.isRunning &&
+      dom.studioResultsOutputWrap &&
+      !dom.studioResultsOutputWrap.classList.contains('hidden')
+  );
+}
+
 function syncNavModeGlider() {
   if (!dom.navModeGroup || !dom.navModeGlider || !dom.appModePulse || !dom.appModeStudio) {
     return;
@@ -899,7 +1067,7 @@ function syncQuickTabGlider(navEl, { scrollIntoStrip = false } = {}) {
 function syncQuickJumpTabs() {
   if (!dom.resultsQuickTabs) return;
   const wasHidden = dom.resultsQuickTabs.classList.contains('hidden');
-  const active = isResultsViewActive();
+  const active = isResultsOutputVisible();
   dom.resultsQuickTabs.classList.toggle('hidden', !active);
   if (!active) return;
 
@@ -917,7 +1085,7 @@ function syncQuickJumpTabs() {
 }
 
 function updateActiveQuickTabOnScroll() {
-  if (!isResultsViewActive()) return;
+  if (!isResultsOutputVisible()) return;
   const isPulse = state.appMode === 'pulse';
   const navEl = isPulse ? dom.quickTabsRadar : dom.quickTabsLab;
   if (!navEl) return;
@@ -1025,7 +1193,7 @@ function syncReadingProgress() {
   syncQuickJumpTabs();
   updateFloatingNextBtn();
   if (!dom.readingProgressTrack || !dom.readingProgressBar) return;
-  if (!isResultsViewActive()) {
+  if (!isResultsOutputVisible()) {
     dom.readingProgressTrack.classList.remove('is-active');
     dom.readingProgressBar.style.transform = 'scaleX(0)';
     return;
@@ -1108,6 +1276,8 @@ function cacheDom() {
   dom.pulseLaunchLabel = document.getElementById('pulse-launch-label');
   dom.radarCategoryPills = document.getElementById('radar-category-pills');
   dom.radarTopicsGrid = document.getElementById('radar-topics-grid');
+  dom.pulseWorkbenchCard = document.getElementById('pulse-workbench-card');
+  dom.pulseTopicHeaderBox = document.getElementById('pulse-topic-header-box');
   dom.pulseActiveQuestion = document.getElementById('pulse-active-question');
   dom.btnPulseBack = document.getElementById('btn-pulse-back');
   dom.pulsePipelineBadge = document.getElementById('pulse-pipeline-badge');
@@ -1115,6 +1285,8 @@ function cacheDom() {
   dom.pulseLogsLabel = document.getElementById('pulse-logs-label');
   dom.pulseLogCount = document.getElementById('pulse-log-count');
   dom.btnPulseRerun = document.getElementById('btn-pulse-rerun');
+  dom.pulseRecoveryClue = document.getElementById('pulse-recovery-clue');
+  dom.pulseRecoveryClueText = document.getElementById('pulse-recovery-clue-text');
   dom.pulseStepperCollapsed = document.getElementById('pulse-stepper-collapsed');
   dom.pulseStepperToggleText = document.getElementById('pulse-stepper-toggle-text');
   dom.pulseStepperRows = document.getElementById('pulse-stepper-rows');
@@ -1130,6 +1302,7 @@ function cacheDom() {
   dom.pulseLoadingTitle = document.getElementById('pulse-loading-title');
   dom.pulseLoadingHint = document.getElementById('pulse-loading-hint');
   dom.pulseLoadingProgressFill = document.getElementById('pulse-loading-progress-fill');
+  dom.pulseResultsOutputWrap = document.getElementById('pulse-results-output-wrap');
 
   dom.pulseSectionVibe = document.getElementById('pulse-section-vibe');
   dom.pulseLiveWebPill = document.getElementById('pulse-live-web-pill');
@@ -1187,10 +1360,14 @@ function cacheDom() {
   dom.btnLaunchPipeline = document.getElementById('btn-launch-pipeline');
   dom.launchBtnText = document.getElementById('launch-btn-text');
 
+  dom.agentStepperSection = document.getElementById('agent-stepper-section');
+  dom.studioTopicHeaderBox = document.getElementById('studio-topic-header-box');
   dom.activeDatasetLabel = document.getElementById('active-dataset-label');
   dom.btnStudioBack = document.getElementById('btn-studio-back');
   dom.activeGoalLabel = document.getElementById('active-goal-label');
   dom.btnRerunPipeline = document.getElementById('btn-rerun-pipeline');
+  dom.studioRecoveryClue = document.getElementById('studio-recovery-clue');
+  dom.studioRecoveryClueText = document.getElementById('studio-recovery-clue-text');
   dom.pipelineOverallBadge = document.getElementById('pipeline-overall-badge');
   dom.btnToggleLogs = document.getElementById('btn-toggle-logs');
   dom.toggleLogsLabel = document.getElementById('toggle-logs-label');
@@ -1214,6 +1391,7 @@ function cacheDom() {
   dom.labLoadingTitle = document.getElementById('lab-loading-title');
   dom.loadingStageHint = document.getElementById('loading-stage-hint');
   dom.labLoadingProgressFill = document.getElementById('lab-loading-progress-fill');
+  dom.studioResultsOutputWrap = document.getElementById('studio-results-output-wrap');
   dom.labDataHealthStrip = document.getElementById('lab-data-health-strip');
   dom.labDataHealthText = document.getElementById('lab-data-health-text');
   dom.labDataHealthBadge = document.getElementById('lab-data-health-badge');
@@ -1277,6 +1455,7 @@ function cacheDom() {
   dom.agentLiveCursor = document.getElementById('agent-live-cursor');
   dom.agentCursorBody = document.getElementById('agent-cursor-body');
   dom.agentCursorArrowWrap = document.getElementById('agent-cursor-arrow-wrap');
+  dom.agentCursorPill = document.getElementById('agent-cursor-pill');
   dom.agentCursorName = document.getElementById('agent-cursor-name');
   dom.agentCursorAction = document.getElementById('agent-cursor-action');
   dom.toastContainer = document.getElementById('toast-container');
@@ -1509,6 +1688,8 @@ function setAppMode(nextMode, { fromPopState = false, initialLoad = false } = {}
 
   if (modeChanged) {
     stopAgentCursor();
+    unlockThinkingScroll();
+    clearRecoveryClue();
   }
 
   if (modeChanged && (state.pulse.isRunning || state.studio.isRunning)) {
@@ -1736,9 +1917,34 @@ function closeSettingsModal() {
   dom.settingsModal.classList.add('hidden');
 }
 
+function hideAtomicResultsOutput(mode) {
+  const wrap = mode === 'studio' ? dom.studioResultsOutputWrap : dom.pulseResultsOutputWrap;
+  if (wrap) {
+    wrap.classList.remove('is-atomic-visible');
+    wrap.classList.add('hidden');
+  }
+  dom.resultsQuickTabs?.classList.add('hidden');
+}
+
+function revealAtomicResultsOutput(mode) {
+  const wrap = mode === 'studio' ? dom.studioResultsOutputWrap : dom.pulseResultsOutputWrap;
+  if (wrap) {
+    wrap.classList.remove('hidden', 'is-atomic-visible');
+    void wrap.offsetWidth;
+    wrap.classList.add('is-atomic-visible');
+  }
+  syncQuickJumpTabs();
+}
+
+function waitAtomicCompleteBeat(ms = 220) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
 function resetToNewQuery(targetMode = state.appMode) {
   const mode = targetMode === 'studio' ? 'studio' : 'pulse';
   abortActivePipeline();
+  unlockThinkingScroll();
+  clearRecoveryClue();
   setStatusPopoverOpen(false);
   hideFloatingNextBtn();
   resetShowcasePngButtons();
@@ -3079,9 +3285,12 @@ function showPulseEntryView({
 } = {}) {
   const wasInResults = !dom.pulseViewResults.classList.contains('hidden');
   abortActivePipeline();
+  unlockThinkingScroll();
+  clearRecoveryClue();
   hideFloatingNextBtn();
   destroyPulseCharts();
   state.pulse.lastReport = null;
+  hideAtomicResultsOutput('pulse');
   dom.radarShareShowcase?.classList.add('hidden');
   resetShowcasePngButtons();
   if (clearInput) {
@@ -3109,13 +3318,17 @@ function showPulseEntryView({
   }
 }
 
-function showPulseResultsView(question, { pushHistory = true } = {}) {
+function showPulseResultsView(question, { pushHistory = true, skipCrossfade = false } = {}) {
   resetSectionReveals(dom.pulseViewResults);
   dom.pulseViewEntry.classList.add('hidden');
   dom.pulseViewResults.classList.remove('hidden');
-  triggerViewCrossfade(dom.pulseViewResults);
+  if (!skipCrossfade) {
+    triggerViewCrossfade(dom.pulseViewResults);
+  }
   dom.pulseActiveQuestion.textContent = question;
   hidePulseErrorBanner();
+  clearRecoveryClue();
+  hideAtomicResultsOutput('pulse');
   updatePulseLoadingStage({
     stepText: 'Langkah 1/3 · Mencari Data',
     titleText: 'Lagi cari info & berita terbaru',
@@ -3135,23 +3348,30 @@ function showPulseResultsView(question, { pushHistory = true } = {}) {
   setPulseSourcesOpen(false);
   setPulseLogsOpen(false);
   switchPulseDrawerTab('logs');
-  observeReveals(dom.pulseViewResults);
+  observeReveals(dom.pulseWorkbenchCard || dom.pulseViewResults);
   syncReadingProgress();
   if (pushHistory) {
     pushResultsHistory('pulse');
   }
-  window.scrollTo(0, 0);
+  window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
-function renderPulseScoutSection(scout) {
-  state.pulse.agentPayloads[PULSE_AGENT_IDS.SCOUT] = scout;
-  dom.pulseJson1.textContent = JSON.stringify(scout, null, 2);
-  if (dom.pulseDeepdiveMeta) {
-    const webPart =
-      Array.isArray(scout?.webSources) && scout.webSources.length > 0
-        ? ` · ${scout.webSources.length} Situs Live`
-        : '';
-    dom.pulseDeepdiveMeta.textContent = `${scout.segments.length} Segmen · ${scout.keyPlayers.length} Pemain Utama${webPart}`;
+function bufferPulseStagePayload(agentId, payload) {
+  if (!payload) return;
+  state.pulse.agentPayloads[agentId] = payload;
+  if (agentId === PULSE_AGENT_IDS.SCOUT) {
+    dom.pulseJson1.textContent = JSON.stringify(payload, null, 2);
+    if (dom.pulseDeepdiveMeta) {
+      const webPart =
+        Array.isArray(payload?.webSources) && payload.webSources.length > 0
+          ? ` · ${payload.webSources.length} Situs Live`
+          : '';
+      dom.pulseDeepdiveMeta.textContent = `${payload.segments?.length || 0} Segmen · ${payload.keyPlayers?.length || 0} Pemain Utama${webPart}`;
+    }
+  } else if (agentId === PULSE_AGENT_IDS.STRATEGIST) {
+    dom.pulseJson2.textContent = JSON.stringify(payload, null, 2);
+  } else if (agentId === PULSE_AGENT_IDS.STORYTELLER) {
+    dom.pulseJson3.textContent = JSON.stringify(payload, null, 2);
   }
 }
 
@@ -3308,21 +3528,16 @@ function renderPulseStrategistSection(strategist) {
       .join('');
   }
 
-  dom.pulseLoadingState.classList.add('hidden');
   dom.pulseSectionVibe.classList.remove('hidden');
+  dom.pulseSectionCharts.classList.remove('hidden');
   dom.pulseSectionReality.classList.remove('hidden');
   dom.pulseSectionPlaybook?.classList.remove('hidden');
+  dom.radarShareShowcase?.classList.remove('hidden');
   renderPulseSources(strategist, state.pulse.agentPayloads[PULSE_AGENT_IDS.SCOUT]);
-  observeReveals(dom.pulseViewResults);
-  scheduleReadingProgressSync();
 }
 
-function renderPulseStorySection(storyteller) {
-  state.pulse.agentPayloads[PULSE_AGENT_IDS.STORYTELLER] = storyteller;
-  dom.pulseJson3.textContent = JSON.stringify(storyteller, null, 2);
-
-  dom.pulseSectionCharts.classList.remove('hidden');
-  observeReveals(dom.pulseViewResults);
+function mountPulseCharts(storyteller) {
+  if (!storyteller) return;
   destroyPulseCharts();
 
   const [c1, c2] = storyteller.charts || [];
@@ -3346,10 +3561,19 @@ function renderPulseStorySection(storyteller) {
     rawSpec: c2,
     siblingSpec: c1,
   });
-  scheduleReadingProgressSync();
 }
 
-async function handlePulseLaunch(overrideQuestion = null) {
+function restartPulseInPlace() {
+  spinUlangiButtonIcon(dom.btnPulseRerun);
+  const savedQuestion = (state.pulse.lastQuestion || dom.pulseQuestionInput?.value || '').trim();
+  if (!savedQuestion) {
+    resetToNewQuery('pulse');
+    return;
+  }
+  handlePulseLaunch(savedQuestion, { isInPlaceRestart: true });
+}
+
+async function handlePulseLaunch(overrideQuestion = null, { isInPlaceRestart = false } = {}) {
   if (window.__HNFZ_UNAUTHORIZED_HOST__) return;
   const question = (
     typeof overrideQuestion === 'string' ? overrideQuestion : dom.pulseQuestionInput.value
@@ -3378,9 +3602,13 @@ async function handlePulseLaunch(overrideQuestion = null) {
   dom.pulseLaunchLabel.textContent = 'Menganalisis...';
 
   resetPulseStepper();
-  showPulseResultsView(question);
+  showPulseResultsView(question, {
+    pushHistory: !isInPlaceRestart,
+    skipCrossfade: isInPlaceRestart,
+  });
   setPulseBadge('RUNNING');
-  lockAnalysisScroll();
+  lockThinkingScroll();
+  startSlowRunHintTimer('pulse', runToken);
   startAgentCursor('pulse');
 
   try {
@@ -3453,18 +3681,42 @@ async function handlePulseLaunch(overrideQuestion = null) {
         },
         onAgentComplete: (agentId, partial) => {
           if (isStale()) return;
+          // Buffer intermediate stage outputs strictly in memory & tucked-away JSON drawer (never reveal partial UI)
           if (agentId === PULSE_AGENT_IDS.SCOUT && partial.scout) {
-            renderPulseScoutSection(partial.scout);
+            bufferPulseStagePayload(PULSE_AGENT_IDS.SCOUT, partial.scout);
           } else if (agentId === PULSE_AGENT_IDS.STRATEGIST && partial.strategist) {
-            renderPulseStrategistSection(partial.strategist);
+            bufferPulseStagePayload(PULSE_AGENT_IDS.STRATEGIST, partial.strategist);
           } else if (agentId === PULSE_AGENT_IDS.STORYTELLER && partial.storyteller) {
-            renderPulseStorySection(partial.storyteller);
+            bufferPulseStagePayload(PULSE_AGENT_IDS.STORYTELLER, partial.storyteller);
           }
         },
       }
     );
 
     if (isStale()) return;
+
+    // Step 1: Ensure all 3 agent rows display DONE and pause briefly (~220ms)
+    setPulseAgentStatus(PULSE_AGENT_IDS.SCOUT, AGENT_STATUS.DONE);
+    setPulseAgentStatus(PULSE_AGENT_IDS.STRATEGIST, AGENT_STATUS.DONE);
+    setPulseAgentStatus(PULSE_AGENT_IDS.STORYTELLER, AGENT_STATUS.DONE);
+    updatePulseLoadingStage({ progressPct: 100 });
+    await waitAtomicCompleteBeat(220);
+    if (isStale()) return;
+
+    // Step 2: Stop cursor, clear slow-run timer/clue, hide live activity footer
+    stopAgentCursor();
+    clearRecoveryClue();
+    dom.pulseLoadingState.classList.add('hidden');
+
+    // Step 3: Collapse 3-agent pipeline panel into 1-line summary bar
+    state.pulse.stepperCompleted = true;
+    state.pulse.stepperDetailsExpanded = false;
+    syncPulseStepperCollapseUi();
+
+    // Step 4: Populate complete Results HTML markup (kept hidden until Step 6)
+    bufferPulseStagePayload(PULSE_AGENT_IDS.SCOUT, result.scout);
+    bufferPulseStagePayload(PULSE_AGENT_IDS.STORYTELLER, result.storyteller);
+    renderPulseStrategistSection(result.strategist);
 
     state.pulse.lastReport = {
       ...result,
@@ -3473,17 +3725,29 @@ async function handlePulseLaunch(overrideQuestion = null) {
       modelName: state.modelName,
       completedAt: new Date().toISOString(),
     };
-    state.pulse.stepperCompleted = true;
-    state.pulse.stepperDetailsExpanded = false;
-    syncPulseStepperCollapseUi();
-    stopAgentCursor();
-    dom.radarShareShowcase?.classList.remove('hidden');
-    syncNavbarButtons();
+    state.pulse.isRunning = false;
     setPulseBadge('COMPLETE');
-    scheduleReadingProgressSync();
+    syncNavbarButtons();
+
+    // Step 5: Unlock scroll cleanly
+    unlockThinkingScroll();
+
+    // Step 6: Unhide Sticky Quick-Jump Tabs & Full Atomic Results Wrapper FIRST
+    revealAtomicResultsOutput('pulse');
+
+    // Step 7: Initialize Chart.js inside requestAnimationFrame so canvas dimensions are 100% accurate
+    requestAnimationFrame(() => {
+      if (runToken !== activeRunToken) return;
+      mountPulseCharts(result.storyteller);
+      observeReveals(dom.pulseViewResults);
+      syncReadingProgress();
+    });
   } catch (err) {
     if (err?.name === 'AbortError' || isStale()) return;
     stopAgentCursor();
+    unlockThinkingScroll();
+    showRecoveryClue('pulse', 'error');
+    hideAtomicResultsOutput('pulse');
     dom.radarShareShowcase?.classList.add('hidden');
     hideFloatingNextBtn();
     console.error('Pulse error:', err);
@@ -3492,6 +3756,7 @@ async function handlePulseLaunch(overrideQuestion = null) {
   } finally {
     if (runToken === activeRunToken) {
       stopAgentCursor();
+      unlockThinkingScroll();
       activeAbortController = null;
       state.pulse.isRunning = false;
       dom.btnPulseLaunch.disabled = false;
@@ -3532,9 +3797,12 @@ function showStudioErrorBanner(err) {
 function showEntryView({ syncHistory = true, skipTransition = false, clearInputs = false } = {}) {
   const wasInResults = !dom.viewResults.classList.contains('hidden');
   abortActivePipeline();
+  unlockThinkingScroll();
+  clearRecoveryClue();
   hideFloatingNextBtn();
   destroyStudioCharts();
   state.studio.lastReport = null;
+  hideAtomicResultsOutput('studio');
   dom.labShareShowcase?.classList.add('hidden');
   resetShowcasePngButtons();
   syncNavbarButtons();
@@ -3664,11 +3932,13 @@ function renderStudioSources(strategist) {
   dom.sectionSources.classList.remove('hidden');
 }
 
-function showResultsView(goal, { pushHistory = true } = {}) {
+function showResultsView(goal, { pushHistory = true, skipCrossfade = false } = {}) {
   resetSectionReveals(dom.viewResults);
   dom.viewEntry.classList.add('hidden');
   dom.viewResults.classList.remove('hidden');
-  triggerViewCrossfade(dom.viewResults);
+  if (!skipCrossfade) {
+    triggerViewCrossfade(dom.viewResults);
+  }
 
   if (state.studio.dataset) {
     const labelName = state.studio.dataset.sampleName || state.studio.dataset.filename;
@@ -3677,7 +3947,9 @@ function showResultsView(goal, { pushHistory = true } = {}) {
   dom.activeGoalLabel.textContent = goal;
 
   hideStudioErrorBanner();
-  renderLabDataHealthStrip(null);
+  clearRecoveryClue();
+  hideAtomicResultsOutput('studio');
+  dom.labDataHealthStrip?.classList.add('hidden');
   updateLabLoadingStage({
     stepText: 'Langkah 1/3 · Cek Data',
     titleText: 'Lagi cek baris & merapikan datamu',
@@ -3698,12 +3970,12 @@ function showResultsView(goal, { pushHistory = true } = {}) {
 
   setLogsOpen(false);
   switchStudioDrawerTab('logs');
-  observeReveals(dom.viewResults);
+  observeReveals(dom.agentStepperSection || dom.viewResults);
   syncReadingProgress();
   if (pushHistory) {
     pushResultsHistory('studio');
   }
-  window.scrollTo(0, 0);
+  window.scrollTo({ top: 0, behavior: 'auto' });
 }
 
 function profileDataset(headers, rows) {
@@ -4115,7 +4387,7 @@ function updateStudioConnectors() {
 
 function setAgentStatus(agentId, status) {
   state.studio.agentStatuses[agentId] = status;
-  const stepEl = document.querySelector(`.stepper-step[data-agent="${agentId}"]`);
+  const stepEl = document.querySelector(`.stepper-step[data-studio-agent="${agentId}"]`);
   if (stepEl) {
     stepEl.dataset.status = status;
     const badgeEl = stepEl.querySelector('.agent-status-badge');
@@ -4383,13 +4655,12 @@ function renderStrategistSection(strategist) {
 
   dom.chartRecommendationNote.textContent = strategist.chartRecommendation || '';
 
-  dom.analysisLoadingState.classList.add('hidden');
   dom.sectionVerdict.classList.remove('hidden');
+  dom.sectionCharts.classList.remove('hidden');
   dom.sectionInsights.classList.remove('hidden');
   dom.sectionRecommendations?.classList.remove('hidden');
+  dom.labShareShowcase?.classList.remove('hidden');
   renderStudioSources(strategist);
-  observeReveals(dom.viewResults);
-  scheduleReadingProgressSync();
 }
 
 function destroyStudioCharts() {
@@ -4399,12 +4670,20 @@ function destroyStudioCharts() {
   state.studio.charts.secondary = null;
 }
 
-function renderVisualizerSection(visualizer) {
-  state.studio.agentPayloads[AGENT_IDS.VISUALIZER] = visualizer;
-  dom.jsonView3.textContent = JSON.stringify(visualizer, null, 2);
+function bufferStudioStagePayload(agentId, payload) {
+  if (!payload) return;
+  state.studio.agentPayloads[agentId] = payload;
+  if (agentId === AGENT_IDS.ARCHITECT) {
+    renderArchitectSection(payload);
+  } else if (agentId === AGENT_IDS.STRATEGIST) {
+    dom.jsonView2.textContent = JSON.stringify(payload, null, 2);
+  } else if (agentId === AGENT_IDS.VISUALIZER) {
+    dom.jsonView3.textContent = JSON.stringify(payload, null, 2);
+  }
+}
 
-  dom.sectionCharts.classList.remove('hidden');
-  observeReveals(dom.viewResults);
+function mountStudioCharts(visualizer) {
+  if (!visualizer) return;
   destroyStudioCharts();
 
   const [chart1, chart2] = visualizer.charts || [];
@@ -4428,7 +4707,6 @@ function renderVisualizerSection(visualizer) {
     rawSpec: chart2,
     siblingSpec: chart1,
   });
-  scheduleReadingProgressSync();
 }
 
 /* =========================================================
@@ -4556,6 +4834,186 @@ function drawAutoFitKpiValue(ctx, text, x, y, maxWidth, fontFamily, color) {
   return y + wrapFontSize + 16;
 }
 
+function drawShareHeaderSignature(ctx, W, isPulse, sansFont, monoFont) {
+  ctx.save();
+
+  // Left: Branded Sparkline Icon Mark + HNFZ ANALYST™ Wordmark
+  fillStrokeRoundRect(ctx, 76, 74, 56, 56, 15, '#2546F0', isPulse ? '#0F172A' : null, 2.2);
+
+  // Rising data sparkline + Acid Lime peak node inside the brand icon
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(88, 113);
+  ctx.lineTo(98, 103);
+  ctx.lineTo(106, 108);
+  ctx.lineTo(118, 91);
+  ctx.stroke();
+
+  ctx.fillStyle = '#D9F99D';
+  ctx.strokeStyle = '#0F172A';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(118, 91, 4.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textBaseline = 'top';
+  ctx.font = `800 27px ${sansFont}`;
+  ctx.fillStyle = isPulse ? '#0F172A' : '#F8FAFC';
+  ctx.fillText('HNFZ ANALYST™', 148, 76);
+
+  ctx.font = `500 16px ${monoFont}`;
+  ctx.fillStyle = isPulse ? '#475569' : '#94A3B8';
+  ctx.fillText('3-Agent Visual Intelligence', 148, 108);
+
+  // Right: Upgraded V2.4 Signature Telemetry Capsule Badge (Zero Overlap)
+  ctx.textBaseline = 'middle';
+
+  if (isPulse) {
+    // Two-Tone Radar Telemetry Capsule: Acid Lime outer + Cobalt inner sonar pill + MARKET VIBE CHECK + emerald dot
+    const leftLabel = 'RADAR';
+    const rightLabel = 'MARKET VIBE CHECK';
+
+    ctx.font = `800 14px ${sansFont}`;
+    const leftTextW = ctx.measureText(leftLabel).width;
+    const innerW = Math.ceil(leftTextW + 46);
+    const innerH = 36;
+
+    ctx.font = `700 14px ${monoFont}`;
+    const rightTextW = ctx.measureText(rightLabel).width;
+
+    const outerH = 48;
+    const outerW = Math.ceil(6 + innerW + 14 + rightTextW + 12 + 9 + 16);
+    const outerX = W - 76 - outerW;
+    const outerY = 78;
+
+    // Neo-brutalist crisp offset shadow (3px 3px #0F172A)
+    fillStrokeRoundRect(ctx, outerX + 3, outerY + 3, outerW, outerH, 24, '#0F172A', null, 0);
+    fillStrokeRoundRect(ctx, outerX, outerY, outerW, outerH, 24, '#D9F99D', '#0F172A', 1.8);
+
+    // Left inner Cobalt pill
+    const innerX = outerX + 6;
+    const innerY = outerY + 6;
+    fillStrokeRoundRect(ctx, innerX, innerY, innerW, innerH, 18, '#2546F0', null, 0);
+
+    // Mini Radar-Sonar Icon inside Cobalt pill
+    const sonarCx = innerX + 18;
+    const sonarCy = innerY + innerH / 2;
+
+    // Sweep wedge arc
+    ctx.fillStyle = 'rgba(217, 249, 157, 0.42)';
+    ctx.beginPath();
+    ctx.moveTo(sonarCx, sonarCy);
+    ctx.arc(sonarCx, sonarCy, 8.5, -Math.PI * 0.58, -Math.PI * 0.08);
+    ctx.closePath();
+    ctx.fill();
+
+    // Concentric sonar rings
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.arc(sonarCx, sonarCy, 8.5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.arc(sonarCx, sonarCy, 4.4, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Acid-lime target blip dot
+    ctx.fillStyle = '#D9F99D';
+    ctx.beginPath();
+    ctx.arc(sonarCx + 4.3, sonarCy - 4.1, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bold white RADAR text
+    ctx.font = `800 14px ${sansFont}`;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(leftLabel, innerX + 33, sonarCy + 0.5);
+
+    // Right segment: MARKET VIBE CHECK + Emerald live signal dot
+    const rightTextX = innerX + innerW + 14;
+    const midY = outerY + outerH / 2;
+    ctx.font = `700 14px ${monoFont}`;
+    ctx.fillStyle = '#0F172A';
+    ctx.fillText(rightLabel, rightTextX, midY + 0.5);
+
+    const dotCx = rightTextX + rightTextW + 14;
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.24)';
+    ctx.beginPath();
+    ctx.arc(dotCx, midY, 6.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#10B981';
+    ctx.beginPath();
+    ctx.arc(dotCx, midY, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Dark-Glass Lab Telemetry Capsule: #111827 outer + Acid Lime inner pill with 3-bar equalizer + BEDAH DATA
+    const leftLabel = 'LAB';
+    const rightLabel = 'BEDAH DATA';
+
+    ctx.font = `800 14px ${sansFont}`;
+    const leftTextW = ctx.measureText(leftLabel).width;
+    const innerW = Math.ceil(leftTextW + 46);
+    const innerH = 36;
+
+    ctx.font = `700 14px ${monoFont}`;
+    const rightTextW = ctx.measureText(rightLabel).width;
+
+    const outerH = 48;
+    const outerW = Math.ceil(6 + innerW + 16 + rightTextW + 20);
+    const outerX = W - 76 - outerW;
+    const outerY = 78;
+
+    // Subtle cobalt/lime soft glow behind capsule
+    ctx.save();
+    ctx.shadowColor = 'rgba(190, 242, 100, 0.22)';
+    ctx.shadowBlur = 18;
+    fillStrokeRoundRect(
+      ctx,
+      outerX,
+      outerY,
+      outerW,
+      outerH,
+      24,
+      '#111827',
+      'rgba(190, 242, 100, 0.48)',
+      1.75
+    );
+    ctx.restore();
+
+    // Left inner Acid Lime pill
+    const innerX = outerX + 6;
+    const innerY = outerY + 6;
+    fillStrokeRoundRect(ctx, innerX, innerY, innerW, innerH, 18, '#BEF264', null, 0);
+
+    // 3-Bar Staggered Data Equalizer Icon inside Acid Lime pill
+    const barBaseY = innerY + 25;
+    const barStartX = innerX + 12;
+    fillStrokeRoundRect(ctx, barStartX, barBaseY - 8, 3.4, 8, 1.7, '#0B1120', null, 0);
+    fillStrokeRoundRect(ctx, barStartX + 5.6, barBaseY - 14, 3.4, 14, 1.7, '#2546F0', null, 0);
+    fillStrokeRoundRect(ctx, barStartX + 11.2, barBaseY - 10.5, 3.4, 10.5, 1.7, '#0B1120', null, 0);
+
+    // Bold dark LAB text
+    const midY = outerY + outerH / 2;
+    ctx.font = `800 14px ${sansFont}`;
+    ctx.fillStyle = '#0B1120';
+    ctx.fillText(leftLabel, innerX + 33, midY + 0.5);
+
+    // Right segment: crisp ice-white BEDAH DATA
+    ctx.font = `700 14px ${monoFont}`;
+    ctx.fillStyle = '#F1F5F9';
+    ctx.fillText(rightLabel, innerX + innerW + 16, midY + 0.5);
+  }
+
+  ctx.restore();
+}
+
 function renderShareableCardCanvas() {
   const isPulse = state.appMode === 'pulse';
   const report = isPulse ? state.pulse.lastReport : state.studio.lastReport;
@@ -4563,10 +5021,12 @@ function renderShareableCardCanvas() {
 
   const W = 1080;
   const H = 1350;
+  const scale = 2;
   const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
+  canvas.width = W * scale;
+  canvas.height = H * scale;
   const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
   ctx.textBaseline = 'top';
 
   const sansFont = isPulse ? "'Outfit', 'Figtree', sans-serif" : "'Inter', system-ui, sans-serif";
@@ -4594,45 +5054,8 @@ function renderShareableCardCanvas() {
     fillStrokeRoundRect(ctx, 36, 36, W - 72, H - 72, 32, null, 'rgba(255,255,255,0.14)', 2);
   }
 
-  // 2. Brand Header (y = 74..136)
-  fillStrokeRoundRect(ctx, 76, 74, 54, 54, 14, '#2546F0', isPulse ? '#111827' : null, 2.5);
-  ctx.strokeStyle = '#D9F99D';
-  ctx.lineWidth = 5;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(92, 88);
-  ctx.lineTo(92, 114);
-  ctx.moveTo(114, 88);
-  ctx.lineTo(114, 114);
-  ctx.moveTo(92, 101);
-  ctx.lineTo(114, 101);
-  ctx.stroke();
-
-  ctx.font = `800 28px ${sansFont}`;
-  ctx.fillStyle = isPulse ? '#111827' : '#F4F4F5';
-  ctx.fillText('HNFZ ANALYST™', 146, 76);
-
-  ctx.font = `500 17px ${monoFont}`;
-  ctx.fillStyle = isPulse ? '#4B5563' : '#A1A1AA';
-  ctx.fillText('3-Agent Visual Intelligence', 146, 109);
-
-  const modeBadgeText = isPulse ? 'RADAR · MARKET VIBE' : 'LAB · BEDAH DATA';
-  ctx.font = `700 17px ${monoFont}`;
-  const badgeW = ctx.measureText(modeBadgeText).width + 36;
-  const badgeX = W - 76 - badgeW;
-  fillStrokeRoundRect(
-    ctx,
-    badgeX,
-    82,
-    badgeW,
-    40,
-    20,
-    isPulse ? '#D9F99D' : 'rgba(99, 102, 241, 0.22)',
-    isPulse ? '#111827' : 'rgba(129, 140, 248, 0.5)',
-    2
-  );
-  ctx.fillStyle = isPulse ? '#111827' : '#E0E7FF';
-  ctx.fillText(modeBadgeText, badgeX + 18, 92);
+  // 2. Brand Header + V2.4 Signature Telemetry Capsule Badge (y = 74..136)
+  drawShareHeaderSignature(ctx, W, isPulse, sansFont, monoFont);
 
   // 3. Topic & TL;DR Verdict Card (x = 76, y = 158, w = 928, h = 312)
   if (isPulse) {
@@ -5113,7 +5536,21 @@ async function handleExportCardPng() {
   }
 }
 
-async function handleLaunchStudioPipeline(overrideRun = null) {
+function restartStudioInPlace() {
+  spinUlangiButtonIcon(dom.btnRerunPipeline);
+  const savedRun = state.studio.lastRun;
+  if (savedRun && savedRun.dataset) {
+    handleLaunchStudioPipeline(savedRun, { isInPlaceRestart: true });
+    return;
+  }
+  if (state.studio.dataset || dom.labRawDataInput?.value.trim()) {
+    handleLaunchStudioPipeline(null, { isInPlaceRestart: true });
+    return;
+  }
+  resetToNewQuery('studio');
+}
+
+async function handleLaunchStudioPipeline(overrideRun = null, { isInPlaceRestart = false } = {}) {
   if (window.__HNFZ_UNAUTHORIZED_HOST__) return;
   const hasOverride =
     overrideRun &&
@@ -5154,6 +5591,7 @@ async function handleLaunchStudioPipeline(overrideRun = null) {
     }
   } else {
     state.studio.dataset = datasetToRun;
+    renderComposerDatasetChip();
   }
 
   if (!datasetToRun) {
@@ -5169,9 +5607,18 @@ async function handleLaunchStudioPipeline(overrideRun = null) {
   const runToken = ++activeRunToken;
   const isStale = () => controller.signal.aborted || runToken !== activeRunToken;
 
+  // Save complete Lab run snapshot so in-place ↻ Ulangi preserves CSV filename, rows, profile & anomaly count
   state.studio.lastRun = {
     dataset: datasetToRun,
     goal: goalToRun,
+    rawData: datasetToRun.rawCsv || datasetToRun.sourceRawText || '',
+    fileName: datasetToRun.filename || 'data_lab.csv',
+    parsedMeta: {
+      rowCount: datasetToRun.rows?.length || 0,
+      colCount: datasetToRun.headers?.length || 0,
+      anomalyCount: datasetToRun.anomalyCount || 0,
+      isUnstructuredNotes: Boolean(datasetToRun.isUnstructuredNotes),
+    },
   };
 
   state.studio.isRunning = true;
@@ -5182,9 +5629,13 @@ async function handleLaunchStudioPipeline(overrideRun = null) {
   dom.launchBtnText.textContent = 'Menganalisis...';
 
   resetStepperAndLogs();
-  showResultsView(goalToRun);
+  showResultsView(goalToRun, {
+    pushHistory: !isInPlaceRestart,
+    skipCrossfade: isInPlaceRestart,
+  });
   setPipelineBadge('BERJALAN', 'running');
-  lockAnalysisScroll();
+  lockThinkingScroll();
+  startSlowRunHintTimer('studio', runToken);
   startAgentCursor('studio');
 
   try {
@@ -5212,18 +5663,42 @@ async function handleLaunchStudioPipeline(overrideRun = null) {
         },
         onAgentComplete: (agentId, partial) => {
           if (isStale()) return;
+          // Buffer intermediate stage outputs strictly in memory & tucked-away SQL/JSON drawer
           if (agentId === AGENT_IDS.ARCHITECT && partial.architect) {
-            renderArchitectSection(partial.architect);
+            bufferStudioStagePayload(AGENT_IDS.ARCHITECT, partial.architect);
           } else if (agentId === AGENT_IDS.STRATEGIST && partial.strategist) {
-            renderStrategistSection(partial.strategist);
+            bufferStudioStagePayload(AGENT_IDS.STRATEGIST, partial.strategist);
           } else if (agentId === AGENT_IDS.VISUALIZER && partial.visualizer) {
-            renderVisualizerSection(partial.visualizer);
+            bufferStudioStagePayload(AGENT_IDS.VISUALIZER, partial.visualizer);
           }
         },
       }
     );
 
     if (isStale()) return;
+
+    // Step 1: Ensure all 3 agent rows display SELESAI and pause briefly (~220ms)
+    setAgentStatus(AGENT_IDS.ARCHITECT, AGENT_STATUS.DONE);
+    setAgentStatus(AGENT_IDS.STRATEGIST, AGENT_STATUS.DONE);
+    setAgentStatus(AGENT_IDS.VISUALIZER, AGENT_STATUS.DONE);
+    updateLabLoadingStage({ progressPct: 100 });
+    await waitAtomicCompleteBeat(220);
+    if (isStale()) return;
+
+    // Step 2: Stop cursor, clear slow-run timer/clue, hide live activity footer
+    stopAgentCursor();
+    clearRecoveryClue();
+    dom.analysisLoadingState.classList.add('hidden');
+
+    // Step 3: Collapse 3-agent pipeline panel into 1-line summary bar
+    state.studio.stepperCompleted = true;
+    state.studio.stepperDetailsExpanded = false;
+    syncStudioStepperCollapseUi();
+
+    // Step 4: Populate complete Results HTML markup (kept hidden until Step 6)
+    bufferStudioStagePayload(AGENT_IDS.ARCHITECT, result.architect);
+    bufferStudioStagePayload(AGENT_IDS.VISUALIZER, result.visualizer);
+    renderStrategistSection(result.strategist);
 
     state.studio.lastReport = {
       ...result,
@@ -5232,17 +5707,29 @@ async function handleLaunchStudioPipeline(overrideRun = null) {
       modelName: state.modelName,
       completedAt: new Date().toISOString(),
     };
-    state.studio.stepperCompleted = true;
-    state.studio.stepperDetailsExpanded = false;
-    syncStudioStepperCollapseUi();
-    stopAgentCursor();
-    dom.labShareShowcase?.classList.remove('hidden');
-    syncNavbarButtons();
+    state.studio.isRunning = false;
     setPipelineBadge('SELESAI', 'done');
-    scheduleReadingProgressSync();
+    syncNavbarButtons();
+
+    // Step 5: Unlock scroll cleanly
+    unlockThinkingScroll();
+
+    // Step 6: Unhide Sticky Quick-Jump Tabs & Full Atomic Results Wrapper FIRST
+    revealAtomicResultsOutput('studio');
+
+    // Step 7: Initialize Chart.js inside requestAnimationFrame so canvas dimensions are 100% accurate
+    requestAnimationFrame(() => {
+      if (runToken !== activeRunToken) return;
+      mountStudioCharts(result.visualizer);
+      observeReveals(dom.viewResults);
+      syncReadingProgress();
+    });
   } catch (err) {
     if (err?.name === 'AbortError' || isStale()) return;
     stopAgentCursor();
+    unlockThinkingScroll();
+    showRecoveryClue('studio', 'error');
+    hideAtomicResultsOutput('studio');
     dom.labShareShowcase?.classList.add('hidden');
     hideFloatingNextBtn();
     console.error('Lab pipeline error:', err);
@@ -5251,6 +5738,7 @@ async function handleLaunchStudioPipeline(overrideRun = null) {
   } finally {
     if (runToken === activeRunToken) {
       stopAgentCursor();
+      unlockThinkingScroll();
       activeAbortController = null;
       state.studio.isRunning = false;
       dom.btnLaunchPipeline.disabled = false;
@@ -5283,11 +5771,7 @@ function handleFileUpload(file) {
 function bindEvents() {
   dom.navBrandReset?.addEventListener('click', (e) => {
     e.preventDefault();
-    if (state.appMode === 'pulse') {
-      showPulseEntryView();
-    } else {
-      showEntryView();
-    }
+    resetToNewQuery(state.appMode);
   });
 
   dom.appModePulse?.addEventListener('click', () => setAppMode('pulse'));
@@ -5348,7 +5832,7 @@ function bindEvents() {
 
   // Sticky Quick-Jump Tabs (Sumber tab opens collapsed accordion FIRST before smooth scrolling)
   dom.resultsQuickTabs?.addEventListener('click', (e) => {
-    if (isAnalysisScrollLocked) return;
+    if (isThinkingScrollLocked) return;
     const btn = e.target.closest('.quick-jump-btn');
     if (!btn) return;
     const targetId = btn.dataset.jumpTarget;
@@ -5512,10 +5996,10 @@ function bindEvents() {
     showToast('Kembali memakai Server Gratis (Live · Free)');
   });
 
-  // Pulse (Radar) Events
+  // Pulse (Radar) Events: ← Kembali = Full Reset to Empty Hero, ↻ Ulangi = In-Place 3-Agent Restart
   dom.btnPulseLaunch?.addEventListener('click', () => handlePulseLaunch());
-  dom.btnPulseRerun?.addEventListener('click', () => resetToNewQuery('pulse'));
-  dom.btnPulseBack?.addEventListener('click', () => showPulseEntryView());
+  dom.btnPulseRerun?.addEventListener('click', () => restartPulseInPlace());
+  dom.btnPulseBack?.addEventListener('click', () => resetToNewQuery('pulse'));
 
   dom.pulseQuestionInput.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -5641,9 +6125,10 @@ function bindEvents() {
     }
   });
 
+  // Studio (Lab) Events: ← Kembali = Full Reset to Empty Hero, ↻ Ulangi = In-Place 3-Agent Restart
   dom.btnLaunchPipeline?.addEventListener('click', () => handleLaunchStudioPipeline());
-  dom.btnRerunPipeline?.addEventListener('click', () => resetToNewQuery('studio'));
-  dom.btnStudioBack?.addEventListener('click', () => showEntryView());
+  dom.btnRerunPipeline?.addEventListener('click', () => restartStudioInPlace());
+  dom.btnStudioBack?.addEventListener('click', () => resetToNewQuery('studio'));
 
   dom.studioStepperCollapsed?.addEventListener('click', () => {
     state.studio.stepperDetailsExpanded = !state.studio.stepperDetailsExpanded;
@@ -5667,7 +6152,7 @@ function bindEvents() {
 
   document.querySelectorAll('.copy-json-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const agentId = btn.dataset.agent;
+      const agentId = btn.dataset.copyAgent || btn.dataset.agent;
       const payload = agentId ? state.studio.agentPayloads[agentId] : null;
       if (!payload) {
         showToast('Belum ada data JSON agen.');
@@ -5686,6 +6171,8 @@ function handlePopState(e) {
 
   pushedResultsHistoryDepth = Math.max(0, pushedResultsHistoryDepth - 1);
   abortActivePipeline();
+  unlockThinkingScroll();
+  clearRecoveryClue();
   setStatusPopoverOpen(false);
   hideFloatingNextBtn();
 
@@ -5704,17 +6191,29 @@ function handlePopState(e) {
   } else if (state.appMode === 'pulse' && state.pulse.lastReport) {
     dom.pulseViewEntry.classList.add('hidden');
     dom.pulseViewResults.classList.remove('hidden');
+    dom.pulseLoadingState?.classList.add('hidden');
     dom.radarShareShowcase?.classList.remove('hidden');
+    revealAtomicResultsOutput('pulse');
     triggerViewCrossfade(dom.pulseViewResults);
-    observeReveals(dom.pulseViewResults);
-    syncReadingProgress();
+    requestAnimationFrame(() => {
+      chartInstances['pulse-chart-primary']?.resize();
+      chartInstances['pulse-chart-secondary']?.resize();
+      observeReveals(dom.pulseViewResults);
+      syncReadingProgress();
+    });
   } else if (state.appMode === 'studio' && state.studio.lastReport) {
     dom.viewEntry.classList.add('hidden');
     dom.viewResults.classList.remove('hidden');
+    dom.analysisLoadingState?.classList.add('hidden');
     dom.labShareShowcase?.classList.remove('hidden');
+    revealAtomicResultsOutput('studio');
     triggerViewCrossfade(dom.viewResults);
-    observeReveals(dom.viewResults);
-    syncReadingProgress();
+    requestAnimationFrame(() => {
+      chartInstances['chart-primary']?.resize();
+      chartInstances['chart-secondary']?.resize();
+      observeReveals(dom.viewResults);
+      syncReadingProgress();
+    });
   } else if (state.appMode === 'pulse') {
     showPulseEntryView({ syncHistory: false });
   } else {

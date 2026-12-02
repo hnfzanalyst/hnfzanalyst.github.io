@@ -37,17 +37,29 @@ html {
   scroll-behavior: smooth;
 }
 
-/* Temporary Scroll Lock While 3-Agent Analysis Pipeline is RUNNING (PC, Laptop & Mobile) */
-html.is-scroll-locked,
-body.is-scroll-locked {
+/* Strict Scroll Freeze While 3 Agents Are Thinking (Desktop, Laptop & Mobile) */
+html.agents-thinking-lock,
+body.agents-thinking-lock {
   overflow: hidden !important;
+  height: 100dvh !important;
   overscroll-behavior: none !important;
-  touch-action: none;
+  touch-action: none !important;
 }
 
-body.is-scroll-locked #results-quick-tabs {
+.allow-scroll-while-locked {
+  overscroll-behavior: contain;
+  touch-action: pan-y !important;
+  -webkit-overflow-scrolling: touch;
+}
+
+.log-console-scroll {
+  max-height: 220px;
+  overflow-y: auto;
+  touch-action: pan-y !important;
+}
+
+body.agents-thinking-lock #results-quick-tabs {
   pointer-events: none;
-  opacity: 0.55;
 }
 
 body {
@@ -1297,17 +1309,22 @@ body[data-mode="studio"] .source-basis-user {
   color: #e0e7ff;
 }
 
-/* Figma-Style Real-Time AI Agent Cursor Overlay (V2.2 Curved Flight + Ripple + Marquee) */
+/* Figma-Style Real-Time AI Agent Cursor Overlay (V2.4.2 Tip Anchored at Exact 0,0 + Auto-Flip Pill) */
 .agent-live-cursor {
   position: fixed;
   top: 0;
   left: 0;
+  width: 0;
+  height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
   z-index: 60;
   pointer-events: none;
   user-select: none;
   opacity: 0;
   transform: translate3d(32px, 118px, 0);
-  transition: opacity 220ms ease;
+  transition: opacity 200ms ease;
   will-change: transform, opacity;
 }
 
@@ -1316,7 +1333,14 @@ body[data-mode="studio"] .source-basis-user {
 }
 
 .agent-cursor-body {
-  transform-origin: 4px 4px;
+  position: relative;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  margin: 0;
+  padding: 0;
+  transform-origin: 0px 0px;
   transition:
     transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
     opacity 130ms ease;
@@ -1325,7 +1349,7 @@ body[data-mode="studio"] .source-basis-user {
 
 .agent-cursor-body.is-relay-out {
   opacity: 0;
-  transform: translate3d(20px, -4px, 0) scale(0.84);
+  transform: translate3d(18px, -4px, 0) scale(0.85);
 }
 
 .agent-cursor-body.is-relay-in {
@@ -1335,7 +1359,7 @@ body[data-mode="studio"] .source-basis-user {
 @keyframes cursorRelaySwoopIn {
   from {
     opacity: 0;
-    transform: translate3d(-22px, 5px, 0) scale(0.86);
+    transform: translate3d(-18px, 4px, 0) scale(0.86);
   }
   to {
     opacity: 1;
@@ -1344,30 +1368,45 @@ body[data-mode="studio"] .source-basis-user {
 }
 
 .agent-cursor-arrow-wrap {
-  display: inline-block;
-  transform-origin: 2px 2px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: 0;
+  padding: 0;
+  line-height: 0;
+  transform-origin: 0px 0px;
   will-change: transform;
 }
 
 .agent-cursor-arrow {
   display: block;
+  margin: 0;
+  padding: 0;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.24));
 }
 
 .agent-cursor-pill {
+  position: absolute;
+  left: 14px;
+  top: 10px;
+  margin: 0;
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  margin-left: 11px;
-  margin-top: -3px;
   padding: 0.26rem 0.65rem;
   border-radius: 9999px;
   font-size: 0.7rem;
   line-height: 1.2;
   white-space: nowrap;
-  max-width: min(310px, calc(100vw - 44px));
+  max-width: min(290px, calc(100vw - 44px));
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.agent-cursor-pill.cursor-pill-left {
+  left: auto;
+  right: 8px;
+  top: 10px;
 }
 
 .agent-cursor-name {
@@ -1391,16 +1430,17 @@ body[data-mode="studio"] .source-basis-user {
   animation: activeAgentDot 1.4s ease-in-out infinite;
 }
 
-/* Tactile Click Ripple Ring at Pointer Tip */
+/* Tactile Click Ripple Ring Centered Strictly on Exact (tipX, tipY) */
 .cursor-ripple {
   position: fixed;
   width: 26px;
   height: 26px;
-  margin-left: -13px;
-  margin-top: -13px;
+  margin: 0;
+  padding: 0;
   border-radius: 9999px;
   pointer-events: none;
   z-index: 59;
+  transform: translate(-50%, -50%) scale(0.28);
   animation: cursorClickRipple 500ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
@@ -1422,11 +1462,11 @@ body[data-mode="studio"] .cursor-ripple--lime {
 @keyframes cursorClickRipple {
   0% {
     opacity: 0.92;
-    transform: scale(0.28);
+    transform: translate(-50%, -50%) scale(0.28);
   }
   100% {
     opacity: 0;
-    transform: scale(1.75);
+    transform: translate(-50%, -50%) scale(1.75);
   }
 }
 
@@ -1988,17 +2028,21 @@ body[data-mode="studio"] .btn-showcase-secondary:hover {
 }
 
 /* =========================================================
-   Engaging Fixed-Height Live Processing Card (Zero Layout Shift)
+   Integrated Fixed-Height Live Processing Footer (Zero Layout Shift)
    ========================================================= */
 .loading-stage-card {
-  height: 158px;
-  min-height: 158px;
-  max-height: 158px;
+  height: 138px;
+  min-height: 138px;
+  max-height: 138px;
   overflow: hidden;
 }
 
 body[data-mode="pulse"] .loading-stage-card {
-  background-image: linear-gradient(180deg, #FFFFFF 0%, #F8FAFC 100%);
+  background-image: linear-gradient(180deg, #F8FAFC 0%, #F1F5F9 100%);
+}
+
+body[data-mode="studio"] .loading-stage-card {
+  background-color: rgba(255, 255, 255, 0.018);
 }
 
 body[data-mode="pulse"] .loading-step-pill {
@@ -2966,6 +3010,127 @@ body.is-initial-load .hero-seq-card-3 {
   animation: toastFadeIn 0.22s var(--ease-silk) forwards;
 }
 
+/* =========================================================
+   V2.4.2 Kembali / Ulangi Micro-Interactions, Recovery Clue & Atomic Reveal
+   ========================================================= */
+.btn-back-nav .back-arrow-svg {
+  transition: transform 0.2s var(--ease-silk);
+}
+
+.btn-back-nav:hover .back-arrow-svg {
+  transform: translateX(-2px);
+}
+
+.ulangi-spin-icon.is-spinning {
+  animation: ulangiSpin360 480ms var(--ease-silk);
+}
+
+@keyframes ulangiSpin360 {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Gentle Recovery Attention Highlight on Ulangi Button (>14s or Error) */
+body[data-mode="pulse"] .btn-ulangi-hint {
+  border-color: #2546F0 !important;
+  background-color: #EEF2FF !important;
+  color: #1D39C9 !important;
+  animation: ulangiPulseLight 2s ease-in-out infinite;
+}
+
+body[data-mode="studio"] .btn-ulangi-hint {
+  border-color: rgba(190, 242, 100, 0.78) !important;
+  background-color: rgba(190, 242, 100, 0.12) !important;
+  color: #ECFCCB !important;
+  animation: ulangiPulseDark 2s ease-in-out infinite;
+}
+
+body[data-mode="studio"] .btn-ulangi-hint .ulangi-spin-icon {
+  color: #BEF264 !important;
+}
+
+@keyframes ulangiPulseLight {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(37, 70, 240, 0.28);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(37, 70, 240, 0.14);
+  }
+}
+
+@keyframes ulangiPulseDark {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(190, 242, 100, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(190, 242, 100, 0.12);
+  }
+}
+
+/* Compact 1-Line Recovery Helper Clue Strip Inside Workbench Header */
+body[data-mode="pulse"] .pipeline-recovery-clue {
+  background-color: #EEF2FF;
+  border-bottom: 1px solid rgba(37, 70, 240, 0.24);
+  color: #1E293B;
+  font-weight: 500;
+}
+
+body[data-mode="pulse"] .pipeline-recovery-clue.is-error {
+  background-color: #FFF1F2;
+  border-bottom-color: rgba(244, 63, 94, 0.32);
+  color: #881337;
+}
+
+body[data-mode="studio"] .pipeline-recovery-clue {
+  background-color: rgba(190, 242, 100, 0.08);
+  border-bottom: 1px solid rgba(190, 242, 100, 0.22);
+  color: #E4E4E7;
+}
+
+body[data-mode="studio"] .pipeline-recovery-clue.is-error {
+  background-color: rgba(244, 63, 94, 0.12);
+  border-bottom-color: rgba(244, 63, 94, 0.3);
+  color: #FECDD3;
+}
+
+.recovery-clue-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+}
+
+body[data-mode="pulse"] .recovery-clue-dot {
+  background-color: #2546F0;
+}
+
+body[data-mode="pulse"] .pipeline-recovery-clue.is-error .recovery-clue-dot {
+  background-color: #E11D48;
+}
+
+body[data-mode="studio"] .recovery-clue-dot {
+  background-color: #BEF264;
+}
+
+body[data-mode="studio"] .pipeline-recovery-clue.is-error .recovery-clue-dot {
+  background-color: #FB7185;
+}
+
+/* Unified Atomic Results Reveal Transition (340ms Silk Fade) */
+.results-atomic-wrap {
+  opacity: 0;
+  transition: opacity 340ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.results-atomic-wrap.is-atomic-visible {
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -2991,6 +3156,9 @@ body.is-initial-load .hero-seq-card-3 {
   .view-crossfade,
   .topic-swap-fade,
   .scroll-reveal,
+  .results-atomic-wrap,
+  .btn-ulangi-hint,
+  .ulangi-spin-icon.is-spinning,
   .score-meter-fill,
   .toast-item {
     animation: none !important;
